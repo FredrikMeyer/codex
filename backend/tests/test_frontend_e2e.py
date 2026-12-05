@@ -1095,6 +1095,55 @@ def test_work_tab_cannot_mark_a_weekend_as_vacation_but_can_log_hours(page: Page
     expect(row).to_contain_text("5.0 h")
 
 
+def test_work_tab_saves_hours_when_enter_is_pressed(page: Page, frontend_url: str):
+    """Enter in the hours field confirms the entry instead of closing the dialog and losing it."""
+    wednesday, _, _ = _previous_month_dates()
+    page.goto(frontend_url)
+    page.evaluate("localStorage.clear()")
+    _open_work_tab_on_previous_month(page, frontend_url)
+
+    page.locator(f".work-day[data-date='{wednesday}']").click()
+    page.locator("#work-hours-input").fill("7,5")
+    page.locator("#work-hours-input").press("Enter")
+
+    expect(page.locator(f".work-day[data-date='{wednesday}']")).to_contain_text("7.5 h")
+    expect(page.locator("#work-dialog")).not_to_be_visible()
+
+
+def test_work_tab_enter_with_invalid_hours_keeps_the_dialog_open(page: Page, frontend_url: str):
+    wednesday, _, _ = _previous_month_dates()
+    page.goto(frontend_url)
+    page.evaluate("localStorage.clear()")
+    _open_work_tab_on_previous_month(page, frontend_url)
+
+    page.locator(f".work-day[data-date='{wednesday}']").click()
+    page.locator("#work-hours-input").fill("abc")
+    page.locator("#work-hours-input").press("Enter")
+
+    expect(page.locator("#work-dialog")).to_be_visible()
+    assert page.evaluate("localStorage.getItem('work-entries')") is None
+
+
+def test_work_edit_of_a_past_day_is_timestamped_with_the_edit_time(page: Page, frontend_url: str):
+    """The event timestamp is when the edit happened, so a later correction outranks an earlier entry."""
+    from datetime import UTC, datetime
+
+    wednesday, _, _ = _previous_month_dates()
+    page.goto(frontend_url)
+    page.evaluate("localStorage.clear()")
+    _open_work_tab_on_previous_month(page, frontend_url)
+
+    page.locator(f".work-day[data-date='{wednesday}']").click()
+    page.locator("#work-hours-input").fill("7.5")
+    page.locator("#work-save").click()
+
+    stored = page.evaluate("JSON.parse(localStorage.getItem('work-entries'))")
+    assert len(stored) == 1
+    assert stored[0]["date"] == wednesday
+    assert stored[0]["timestamp"][:10] == datetime.now(UTC).date().isoformat()
+    assert stored[0]["timestamp"] != f"{wednesday}T12:00:00.000Z"
+
+
 def test_marking_work_day_off_deletes_the_old_event_in_the_cloud(page: Page, frontend_url: str, backend_url):
     """Replacing a synced day removes its previous event from the backend."""
     from app.storage import load_data

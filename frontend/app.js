@@ -5,7 +5,7 @@ import { loadEntries, saveEntries, loadRitalinEntries, saveRitalinEntries, loadW
 import { toast, renderAsthmaHistory, renderAsthmaChart, renderRitalinHistory, renderRitalinChart, renderWeeklySummary, renderWorkMonth } from './ui.js';
 import { initAsthmaEditDialog, openAsthmaEditDialog, initRitalinEditDialog, openRitalinEditDialog } from './editDialog.js';
 import { initWorkDialog, openWorkDialog } from './workDialog.js';
-import { monthSummary, applyDayDecision } from './workHours.js';
+import { monthSummary, applyDayDecision, editTimestamp } from './workHours.js';
 import { initSyncService, deleteEventsFromCloud, deleteRitalinEventsFromCloud, deleteWorkEventsFromCloud } from './syncService.js';
 
 // DOM elements
@@ -336,7 +336,7 @@ workMonthEl.addEventListener('click', (event) => {
 });
 
 initWorkDialog((date, decision) => {
-  const result = applyDayDecision(workEntries, date, decision, generateId(), createTimestamp(date));
+  const result = applyDayDecision(workEntries, date, decision, generateId(), editTimestamp());
   workEntries = result.entries;
   saveWorkEntries(workEntries);
   deleteWorkEventsFromCloud(result.removedIds);

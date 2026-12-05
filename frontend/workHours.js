@@ -62,9 +62,28 @@ export function latestEntryByDate(events) {
   const latest = new Map();
   for (const event of events) {
     const current = latest.get(event.date);
-    if (!current || event.timestamp > current.timestamp) latest.set(event.date, event);
+    if (!current || isNewer(event, current)) latest.set(event.date, event);
   }
   return latest;
+}
+
+/**
+ * @param {WorkEvent} candidate
+ * @param {WorkEvent} current
+ * @returns {boolean} whether candidate supersedes current; ties go to the higher id so every device agrees
+ */
+function isNewer(candidate, current) {
+  if (candidate.timestamp !== current.timestamp) return candidate.timestamp > current.timestamp;
+  return candidate.id > current.id;
+}
+
+/**
+ * The timestamp of a work event is when the day was edited; the event's date says which day it is for.
+ *
+ * @returns {string} ISO instant of now
+ */
+export function editTimestamp() {
+  return Temporal.Now.instant().toString();
 }
 
 /**

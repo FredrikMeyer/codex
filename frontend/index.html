@@ -311,13 +311,13 @@
 
   <dialog id="work-dialog" aria-labelledby="work-dialog-title">
     <h2 id="work-dialog-title">Work hours</h2>
-    <form method="dialog">
+    <form method="dialog" id="work-form">
       <div class="field">
         <label for="work-hours-input">Hours worked</label>
         <input type="text" id="work-hours-input" inputmode="decimal" autocomplete="off" placeholder="7.5">
       </div>
       <div class="actions">
-        <button type="button" id="work-save" class="primary work-primary">Save hours</button>
+        <button type="submit" id="work-save" class="primary work-primary">Save hours</button>
       </div>
       <div class="actions work-day-off-actions">
         <button type="button" id="work-vacation" class="ghost">Vacation</button>

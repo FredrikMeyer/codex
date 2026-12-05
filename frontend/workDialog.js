@@ -4,7 +4,7 @@ import { toast } from './ui.js';
 const dialog = /** @type {HTMLDialogElement} */ (document.getElementById('work-dialog'));
 const titleEl = /** @type {HTMLElement} */ (document.getElementById('work-dialog-title'));
 const hoursInput = /** @type {HTMLInputElement} */ (document.getElementById('work-hours-input'));
-const saveBtn = /** @type {HTMLButtonElement} */ (document.getElementById('work-save'));
+const form = /** @type {HTMLFormElement} */ (document.getElementById('work-form'));
 const vacationBtn = /** @type {HTMLButtonElement} */ (document.getElementById('work-vacation'));
 const sickBtn = /** @type {HTMLButtonElement} */ (document.getElementById('work-sick'));
 const clearBtn = /** @type {HTMLButtonElement} */ (document.getElementById('work-clear'));
@@ -32,7 +32,8 @@ function decide(decision) {
 export function initWorkDialog(onDecision) {
   _onDecision = onDecision;
 
-  saveBtn.addEventListener('click', () => {
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
     const hours = parseHours(hoursInput.value);
     if (hours === null) {
       toast('Enter hours between 0 and 24, e.g. 7.5');

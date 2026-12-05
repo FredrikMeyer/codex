@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseHours, calendarKind, latestEntryByDate, replaceDay, applyDayDecision, monthSummary } from '../workHours.js';
+import { parseHours, calendarKind, latestEntryByDate, replaceDay, applyDayDecision, editTimestamp, monthSummary } from '../workHours.js';
 
 /** @returns {WorkEvent} */
 const worked = (date, hours = 7.5, extra = {}) => ({
@@ -44,6 +44,22 @@ test('latestEntryByDate keeps the event with the latest timestamp per date', () 
   const newer = worked('2026-12-01', 7.5, { id: 'b', timestamp: '2026-12-01T18:00:00.000Z' });
   assert.equal(latestEntryByDate([newer, older]).get('2026-12-01')?.id, 'b');
   assert.equal(latestEntryByDate([older, newer]).get('2026-12-01')?.id, 'b');
+});
+
+test('latestEntryByDate breaks a timestamp tie by id so every device picks the same event', () => {
+  const a = worked('2026-12-01', 6, { id: 'a', timestamp: '2026-12-01T12:00:00.000Z' });
+  const b = worked('2026-12-01', 8, { id: 'b', timestamp: '2026-12-01T12:00:00.000Z' });
+  assert.equal(latestEntryByDate([a, b]).get('2026-12-01')?.id, 'b');
+  assert.equal(latestEntryByDate([b, a]).get('2026-12-01')?.id, 'b');
+});
+
+test('editTimestamp is the moment of the edit, so a later correction of a past day outranks the original entry', () => {
+  const before = Temporal.Now.instant().epochMilliseconds;
+  const stamp = Temporal.Instant.from(editTimestamp()).epochMilliseconds;
+  assert.ok(stamp >= before && stamp <= Temporal.Now.instant().epochMilliseconds);
+  const original = worked('2026-12-01', 4, { id: 'orig', timestamp: '2026-12-01T17:00:00.000Z' });
+  const correction = worked('2026-12-01', 7.5, { id: 'fix', timestamp: editTimestamp() });
+  assert.equal(latestEntryByDate([original, correction]).get('2026-12-01')?.id, 'fix');
 });
 
 test('replaceDay removes every entry on the date and reports their ids', () => {
