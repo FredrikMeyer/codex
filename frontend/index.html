@@ -109,6 +109,12 @@
             <input id="passkey-label" type="text" maxlength="80" placeholder="Passkey">
             <button id="passkey-register" class="ghost" type="button">Add passkey</button>
           </details>
+          <details id="sessions-details">
+            <summary>Signed-in sessions</summary>
+            <p class="hint">Device names are not recorded. A session may be shared by multiple devices; revoking it signs out every device using it. Your local data remains on each device.</p>
+            <p id="sessions-status" class="hint" aria-live="polite"></p>
+            <ul id="sessions-list"></ul>
+          </details>
           <details>
             <summary>Recovery codes</summary>
             <p class="hint">Save these codes somewhere safe. Anyone with a code can use it to access your account. Each code will work once. You need a passkey to create or replace codes.</p>

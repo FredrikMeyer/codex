@@ -280,6 +280,60 @@ def create_app(
                 return jsonify({"status": "updated"})
         return jsonify({"error": "Passkey not found"}), 404
 
+    @app.post("/passkeys/remove")
+    @limiter.limit("10 per minute")
+    @require_auth()
+    def remove_passkey() -> Any:
+        if sqlite is None:
+            return jsonify({"error": "Passkeys require SQLite storage"}), 503
+        code = code_repository.get_code_for_token(request.headers["Authorization"].split()[1])
+        payload = request.get_json(silent=True)
+        if code is None:
+            return jsonify({"error": "Invalid token"}), 401
+        if not isinstance(payload, dict) or not isinstance(payload.get("id"), str) or not isinstance(payload.get("verification_token"), str):
+            return jsonify({"error": "Passkey and verification required"}), 400
+        for item in sqlite.list_passkey_credentials(code):
+            if bytes_to_base64url(item["credential_id"]) == payload["id"]:
+                result = sqlite.remove_passkey(code, item["credential_id"], payload["verification_token"])
+                if result == "ok":
+                    return jsonify({"status": "removed"})
+                if result == "last":
+                    return jsonify({"error": "The last passkey requires a verified recovery set with unused codes"}), 409
+                if result == "proof":
+                    return jsonify({"error": "Fresh passkey verification required"}), 403
+                break
+        return jsonify({"error": "Passkey not found"}), 404
+
+    @app.get("/sessions")
+    @require_auth()
+    def list_sessions() -> Any:
+        if sqlite is None:
+            return jsonify({"error": "Sessions require SQLite storage"}), 503
+        token = request.headers["Authorization"].split()[1]
+        code = code_repository.get_code_for_token(token)
+        if code is None:
+            return jsonify({"error": "Invalid token"}), 401
+        return jsonify({"sessions": sqlite.list_sessions(code, token)})
+
+    @app.post("/sessions/revoke")
+    @limiter.limit("10 per minute")
+    @require_auth()
+    def revoke_session() -> Any:
+        if sqlite is None:
+            return jsonify({"error": "Sessions require SQLite storage"}), 503
+        code = code_repository.get_code_for_token(request.headers["Authorization"].split()[1])
+        payload = request.get_json(silent=True)
+        if code is None:
+            return jsonify({"error": "Invalid token"}), 401
+        if not isinstance(payload, dict) or not isinstance(payload.get("id"), str) or not isinstance(payload.get("verification_token"), str):
+            return jsonify({"error": "Session and verification required"}), 400
+        result = sqlite.revoke_session(code, payload["id"], payload["verification_token"])
+        if result == "ok":
+            return jsonify({"status": "revoked"})
+        if result == "proof":
+            return jsonify({"error": "Fresh passkey verification required"}), 403
+        return jsonify({"error": "Session not found"}), 404
+
     @app.post("/passkeys/register/options")
     @limiter.limit("10 per minute")
     @require_auth()
@@ -389,6 +443,12 @@ def create_app(
             result.credential_id, stored["sign_count"], result.new_sign_count, result.credential_backed_up,
         ):
             return jsonify({"error": "Authentication state changed; try again"}), 409
+        if payload.get("verification_only") is True:
+            proof = secrets.token_hex(32)
+            sqlite.record_recovery_verification(stored["code"], proof)
+            response = jsonify({"token": proof})
+            response.headers["Cache-Control"] = "no-store"
+            return response
         token = code_repository.generate_token(stored["code"])
         if token is None:
             return jsonify({"error": "Invalid passkey authentication"}), 401

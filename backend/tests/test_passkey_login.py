@@ -91,8 +91,9 @@ def test_recovery_enrollment_requires_fresh_account_passkey_and_preserves_active
 
         def verify(counter: int) -> str:
             options = client.post("/passkeys/login/options").get_json()
-            result = client.post("/passkeys/login/verify", json={"challenge_id": options["challenge_id"], "credential": assertion(options["options"], key, handle, counter=counter)})
+            result = client.post("/passkeys/login/verify", json={"challenge_id": options["challenge_id"], "credential": assertion(options["options"], key, handle, counter=counter), "verification_only": True})
             assert result.status_code == 200
+            assert client.get("/code", headers={"Authorization": f"Bearer {result.get_json()['token']}"}).status_code == 401
             return result.get_json()["token"]
 
         assert client.post("/recovery-codes/batches", headers=headers, json={"verification_token": token}).status_code == 403

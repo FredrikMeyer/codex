@@ -2,7 +2,7 @@ import { reconcile, unsyncedEntries } from './tracker.js';
 import { saveEntries, saveRitalinEntries, getToken, setToken, clearToken, hasToken, loadAsthmaSyncedIds, saveAsthmaSyncedIds, loadRitalinSyncedIds, saveRitalinSyncedIds } from './storage.js';
 import { apiGenerateCode, apiGenerateToken, apiFetchCode, apiUploadEvents, apiDownloadEvents, apiUploadRitalinEvents, apiDownloadRitalinEvents, apiDeleteEvents, apiDeleteRitalinEvents } from './api.js';
 import { toast, updateSyncStatus as renderSyncStatus } from './ui.js';
-import { activateRecoveryCodes, createRecoveryCodes, listPasskeys, passkeysSupported, redeemRecoveryCode, registerPasskey, renamePasskey, signInWithPasskey } from './passkeys.js';
+import { activateRecoveryCodes, createRecoveryCodes, listPasskeys, listSessions, passkeysSupported, redeemRecoveryCode, registerPasskey, removePasskey, renamePasskey, revokeSession, signInWithPasskey } from './passkeys.js';
 
 // DOM elements
 const syncStatusText = document.getElementById('sync-status-text');
@@ -32,6 +32,9 @@ const recoveryCopy = /** @type {HTMLButtonElement} */ (document.getElementById('
 const recoveryCancel = /** @type {HTMLButtonElement} */ (document.getElementById('recovery-cancel'));
 const recoveryInput = /** @type {HTMLInputElement} */ (document.getElementById('recovery-input'));
 const recoverySignIn = /** @type {HTMLButtonElement} */ (document.getElementById('recovery-sign-in'));
+const sessionsDetails = /** @type {HTMLDetailsElement} */ (document.getElementById('sessions-details'));
+const sessionsList = /** @type {HTMLElement} */ (document.getElementById('sessions-list'));
+const sessionsStatus = /** @type {HTMLElement} */ (document.getElementById('sessions-status'));
 const syncFromCloudBtn = /** @type {HTMLButtonElement} */ (document.getElementById('sync-from-cloud'));
 const syncToCloudBtn = /** @type {HTMLButtonElement} */ (document.getElementById('sync-to-cloud'));
 const syncCollapses = /** @type {NodeListOf<HTMLDetailsElement>} */ (document.querySelectorAll('.sync-collapse'));
@@ -57,6 +60,7 @@ let _onRitalinSynced;
 /** @type {(() => void) | undefined} */
 let _onLocalDataCleared;
 let passkeyListRequest = 0;
+let sessionsRequest = 0;
 /** @type {{token: string, batchId: string} | null} */
 let pendingRecovery = null;
 
@@ -70,6 +74,10 @@ function clearRecovery() {
 function updateSyncStatus() {
   if (pendingRecovery && pendingRecovery.token !== getToken()) clearRecovery();
   passkeyListRequest++;
+  sessionsRequest++;
+  sessionsList.replaceChildren();
+  sessionsStatus.textContent = '';
+  if (hasToken() && sessionsDetails.open) void refreshSessions();
   passkeyList.replaceChildren();
   passkeyListStatus.textContent = '';
   if (hasToken() && passkeyDetails.open) void refreshPasskeys();
@@ -112,12 +120,73 @@ async function refreshPasskeys() {
         }
       });
       item.append(description, document.createTextNode(' '), rename);
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = 'Remove';
+      remove.setAttribute('aria-label', `Remove ${passkey.label}`);
+      remove.disabled = !passkeysSupported();
+      remove.addEventListener('click', async () => {
+        if (!window.confirm(`Remove ${passkey.label}? Devices already signed in will stay signed in.`)) return;
+        remove.disabled = true;
+        try {
+          const proof = await signInWithPasskey(true);
+          if (getToken() !== token) return;
+          await removePasskey(token, passkey.id, proof);
+          toast('Passkey removed. Signed-in sessions remain active.');
+          await refreshPasskeys();
+        } catch (error) {
+          toast(error instanceof Error ? error.message : 'Could not remove passkey.');
+        } finally { remove.disabled = false; }
+      });
+      item.append(document.createTextNode(' '), remove);
       passkeyList.append(item);
     }
   } catch (error) {
     if (getToken() !== token || request !== passkeyListRequest) return;
     passkeyListStatus.textContent = 'Could not load passkeys. Check your connection and reopen this section.';
     console.error('Passkey list failed:', error);
+  }
+}
+
+/** @returns {Promise<void>} */
+async function refreshSessions() {
+  const token = getToken();
+  if (!token) return;
+  const request = ++sessionsRequest;
+  sessionsList.replaceChildren();
+  sessionsStatus.textContent = 'Loading sessions...';
+  try {
+    const sessions = await listSessions(token);
+    if (getToken() !== token || request !== sessionsRequest) return;
+    sessionsStatus.textContent = sessions.length ? '' : 'No sessions found.';
+    for (const session of sessions) {
+      const item = document.createElement('li');
+      const date = new Date(session.created_at);
+      const description = document.createElement('span');
+      description.textContent = `Session from ${Number.isNaN(date.getTime()) ? session.created_at : date.toLocaleDateString()}${session.current ? ' (this session)' : ''}${session.legacy ? ' (legacy, may be shared)' : ''}`;
+      const revoke = document.createElement('button');
+      revoke.type = 'button';
+      revoke.textContent = 'Revoke';
+      revoke.setAttribute('aria-label', `Revoke ${description.textContent}`);
+      revoke.disabled = !passkeysSupported();
+      revoke.addEventListener('click', async () => {
+        if (!window.confirm('Revoke this session? All devices sharing it will be signed out. Local data stays on those devices.')) return;
+        revoke.disabled = true;
+        try {
+          const proof = await signInWithPasskey(true);
+          if (getToken() !== token) return;
+          await revokeSession(token, session.id, proof);
+          if (session.current && getToken() === token) { clearToken(); updateSyncStatus(); }
+          else if (getToken() === token) await refreshSessions();
+          toast('Session revoked.');
+        } catch { toast('Could not revoke session. Verify your passkey and try again.'); }
+        finally { revoke.disabled = false; }
+      });
+      item.append(description, document.createTextNode(' '), revoke);
+      sessionsList.append(item);
+    }
+  } catch {
+    if (getToken() === token && request === sessionsRequest) sessionsStatus.textContent = 'Could not load sessions. Check your connection and reopen this section.';
   }
 }
 
@@ -446,6 +515,7 @@ export function initSyncService({ getEntries, setEntries, getRitalinEntries, set
   clearLocalDataBtn.addEventListener('click', clearLocalData);
   showCodeBtn.addEventListener('click', showCode);
   passkeyDetails.addEventListener('toggle', () => { if (passkeyDetails.open) void refreshPasskeys(); });
+  sessionsDetails.addEventListener('toggle', () => { if (sessionsDetails.open) void refreshSessions(); });
   const supported = passkeysSupported();
   recoveryGenerate.disabled = !supported;
   recoveryGenerate.addEventListener('click', async () => {
@@ -453,7 +523,7 @@ export function initSyncService({ getEntries, setEntries, getRitalinEntries, set
     if (!token) return;
     recoveryGenerate.disabled = true;
     try {
-      const verificationToken = await signInWithPasskey();
+      const verificationToken = await signInWithPasskey(true);
       if (getToken() !== token) return;
       const batch = await createRecoveryCodes(token, verificationToken);
       if (getToken() !== token) return;

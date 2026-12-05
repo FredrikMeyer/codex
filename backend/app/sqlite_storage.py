@@ -166,6 +166,9 @@ class SqliteStorage:
                 CREATE TABLE IF NOT EXISTS recovery_attempts_v1 (
                     source_hash TEXT PRIMARY KEY, window_start INTEGER NOT NULL, attempts INTEGER NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS recovery_verified_v1 (batch_id TEXT PRIMARY KEY);
+                CREATE TABLE IF NOT EXISTS session_ids_v1 (token_hash TEXT PRIMARY KEY, session_id TEXT NOT NULL UNIQUE);
+                CREATE TABLE IF NOT EXISTS revoked_tokens_v1 (token_hash TEXT PRIMARY KEY);
 
                 CREATE TABLE IF NOT EXISTS asthma_events (
                     id          TEXT PRIMARY KEY,
@@ -367,6 +370,7 @@ class SqliteStorage:
             if row is None:
                 return False
             self._conn.execute("DELETE FROM recovery_codes_v1 WHERE batch_id IN (SELECT batch_id FROM recovery_batches_v1 WHERE code = ? AND state = 'active')", (code,))
+            self._conn.execute("DELETE FROM recovery_verified_v1 WHERE batch_id IN (SELECT batch_id FROM recovery_batches_v1 WHERE code = ? AND state = 'active')", (code,))
             self._conn.execute("DELETE FROM recovery_batches_v1 WHERE code = ? AND state = 'active'", (code,))
             self._conn.execute("UPDATE recovery_batches_v1 SET state = 'active' WHERE batch_id = ?", (batch_id,))
             return True
@@ -395,8 +399,57 @@ class SqliteStorage:
             if row is None:
                 return "invalid", None
             self._conn.execute("DELETE FROM recovery_codes_v1 WHERE digest = ?", (digest,))
+            self._conn.execute("INSERT OR IGNORE INTO recovery_verified_v1 SELECT batch_id FROM recovery_batches_v1 WHERE code = ? AND state = 'active'", (row["code"],))
             self._conn.execute("INSERT INTO auth_tokens (token_hash, code, created_at) VALUES (?, ?, ?)", (token_hash, row["code"], datetime.now(UTC).isoformat()))
             return "ok", token
+
+    def list_sessions(self, code: str, current_token: str) -> list[dict[str, object]]:
+        """List opaque identifiers for all account tokens, including legacy shared tokens."""
+        current_hash = hashlib.sha256(current_token.encode()).hexdigest()
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            rows = self._conn.execute("SELECT token_hash, created_at FROM auth_tokens WHERE code = ? ORDER BY created_at, token_hash", (code,)).fetchall()
+            legacy = self._conn.execute("SELECT token FROM codes WHERE code = ?", (code,)).fetchone()
+            legacy_hash = hashlib.sha256(legacy["token"].encode()).hexdigest() if legacy and legacy["token"] else None
+            sessions = []
+            for row in rows:
+                self._conn.execute("INSERT OR IGNORE INTO session_ids_v1 VALUES (?, ?)", (row["token_hash"], secrets.token_urlsafe(24)))
+                session_id = self._conn.execute("SELECT session_id FROM session_ids_v1 WHERE token_hash = ?", (row["token_hash"],)).fetchone()[0]
+                sessions.append({"id": session_id, "created_at": row["created_at"], "current": row["token_hash"] == current_hash, "legacy": row["token_hash"] == legacy_hash})
+            return sessions
+
+    def _consume_management_proof(self, code: str, verification_token: str) -> bool:
+        digest = hashlib.sha256(verification_token.encode()).hexdigest()
+        return self._conn.execute("DELETE FROM recovery_verifications_v1 WHERE token_hash = ? AND code = ? AND expires_at > ? RETURNING code", (digest, code, int(time.time()))).fetchone() is not None
+
+    def remove_passkey(self, code: str, credential_id: bytes, verification_token: str) -> str:
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            if not self._consume_management_proof(code, verification_token):
+                return "proof"
+            exists = self._conn.execute("SELECT 1 FROM passkey_credentials WHERE code = ? AND credential_id = ?", (code, credential_id)).fetchone()
+            if not exists:
+                return "missing"
+            count = self._conn.execute("SELECT COUNT(*) FROM passkey_credentials WHERE code = ?", (code,)).fetchone()[0]
+            verified = self._conn.execute("SELECT 1 FROM recovery_batches_v1 b JOIN recovery_verified_v1 v ON b.batch_id = v.batch_id JOIN recovery_codes_v1 c ON c.batch_id = b.batch_id WHERE b.code = ? AND b.state = 'active' LIMIT 1", (code,)).fetchone()
+            if count == 1 and not verified:
+                return "last"
+            self._conn.execute("DELETE FROM passkey_credentials WHERE code = ? AND credential_id = ?", (code, credential_id))
+            return "ok"
+
+    def revoke_session(self, code: str, session_id: str, verification_token: str) -> str:
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            if not self._consume_management_proof(code, verification_token):
+                return "proof"
+            row = self._conn.execute("SELECT a.token_hash FROM auth_tokens a JOIN session_ids_v1 s ON a.token_hash = s.token_hash WHERE a.code = ? AND s.session_id = ?", (code, session_id)).fetchone()
+            if not row:
+                return "missing"
+            self._conn.execute("INSERT OR IGNORE INTO revoked_tokens_v1 VALUES (?)", (row["token_hash"],))
+            self._conn.execute("DELETE FROM auth_tokens WHERE token_hash = ?", (row["token_hash"],))
+            self._conn.execute("DELETE FROM session_ids_v1 WHERE token_hash = ?", (row["token_hash"],))
+            self._conn.execute("DELETE FROM recovery_verifications_v1 WHERE token_hash = ?", (row["token_hash"],))
+            return "ok"
 
     def upsert_code(self, entry: CodeEntry) -> None:
         """Insert or replace a code entry."""
@@ -554,6 +607,8 @@ class SqliteStorage:
                     ))
             for code, token, created_at in candidates:
                 digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+                if self._conn.execute("SELECT 1 FROM revoked_tokens_v1 WHERE token_hash = ?", (digest,)).fetchone():
+                    continue
                 existing = self._conn.execute(
                     "SELECT code FROM auth_tokens WHERE token_hash = ?", (digest,)
                 ).fetchone()
@@ -576,13 +631,17 @@ class SqliteStorage:
                 owner = self._conn.execute(
                     "SELECT code FROM auth_tokens WHERE token_hash = ?", (digest,)
                 ).fetchone()
-                if owner is None or owner["code"] != row["code"]:
+                revoked = self._conn.execute("SELECT 1 FROM revoked_tokens_v1 WHERE token_hash = ?", (digest,)).fetchone()
+                if not revoked and (owner is None or owner["code"] != row["code"]):
                     raise ValueError("Legacy token has no matching account digest")
             self._conn.execute("UPDATE codes SET token = NULL WHERE token IS NOT NULL")
 
     def get_code_for_token(self, token: str) -> str | None:
         """Return the code associated with a token, or None if not found."""
         with self._lock:
+            digest = hashlib.sha256(token.encode()).hexdigest()
+            if self._conn.execute("SELECT 1 FROM revoked_tokens_v1 WHERE token_hash = ?", (digest,)).fetchone():
+                return None
             row = self._conn.execute(
                 "SELECT code FROM codes WHERE token = ?", (token,)
             ).fetchone()

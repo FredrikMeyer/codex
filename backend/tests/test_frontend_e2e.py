@@ -481,6 +481,20 @@ def test_passkey_register_and_sign_in_in_browser(page: Page, frontend_url: str, 
         with app.test_client() as client:
             for value in (token, new_token):
                 assert client.get("/code", headers={"Authorization": f"Bearer {value}"}).get_json()["code"] == code
+        page.locator("#sessions-details summary").click()
+        current = page.locator("#sessions-list li").filter(has_text="this session")
+        expect(current).to_have_count(1)
+        page.once("dialog", lambda dialog: dialog.accept())
+        current.get_by_role("button", name="Revoke", exact=False).click()
+        expect(page.locator("#sync-status-text")).to_have_text("Not configured")
+        page.locator("#passkey-sign-in").click()
+        expect(page.locator("#sync-status-text")).to_have_text("Connected")
+        if not page.locator("#passkey-details").evaluate("el => el.open"):
+            page.locator("#passkey-details summary").click()
+        expect(page.get_by_role("button", name="Remove Laptop")).to_be_visible()
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.get_by_role("button", name="Remove Laptop").click()
+        expect(page.locator("#passkey-list-status")).to_have_text("No passkeys yet.")
     finally:
         server.shutdown()
         server.server_close()
