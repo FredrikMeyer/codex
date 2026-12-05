@@ -1,7 +1,7 @@
 import { lastTypeKey } from './config.js';
 import { generateId, createTimestamp, sumForType, migrateToEventLog, weeklyRescueSummary, parseTabFromSearch, removeEntriesOnDate } from './tracker.js';
 import { buildReportHtml } from './report.js';
-import { loadEntries, saveEntries, loadRitalinEntries, saveRitalinEntries } from './storage.js';
+import { loadEntries, saveEntries, loadRitalinEntries, saveRitalinEntries, loadWorkEntries } from './storage.js';
 import { toast, renderAsthmaHistory, renderAsthmaChart, renderRitalinHistory, renderRitalinChart, renderWeeklySummary } from './ui.js';
 import { initAsthmaEditDialog, openAsthmaEditDialog, initRitalinEditDialog, openRitalinEditDialog } from './editDialog.js';
 import { initSyncService, deleteEventsFromCloud, deleteRitalinEventsFromCloud } from './syncService.js';
@@ -219,6 +219,7 @@ ritalinDateEl.value = typeof Temporal !== 'undefined'
   : new Date().toISOString().slice(0, 10);
 
 let ritalinEntries = loadRitalinEntries();
+let workEntries = loadWorkEntries();
 
 /** @returns {void} */
 function updateRitalinCountForDate() {
@@ -294,8 +295,11 @@ initSyncService({
   setEntries: (e) => { entries = e; },
   getRitalinEntries: () => ritalinEntries,
   setRitalinEntries: (e) => { ritalinEntries = e; },
+  getWorkEntries: () => workEntries,
+  setWorkEntries: (e) => { workEntries = e; },
   onSynced: (newEntries) => renderAll(newEntries),
   onRitalinSynced: (newEntries) => renderRitalinAll(newEntries),
+  onWorkSynced: () => {},
   onLocalDataCleared: () => {
     updateCount(0);
     renderAll(entries);

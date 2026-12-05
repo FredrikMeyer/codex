@@ -1,4 +1,4 @@
-import { storageKey, tokenKey, RITALIN_KEY, ASTHMA_SYNCED_IDS_KEY, RITALIN_SYNCED_IDS_KEY } from './config.js';
+import { storageKey, tokenKey, RITALIN_KEY, ASTHMA_SYNCED_IDS_KEY, RITALIN_SYNCED_IDS_KEY, WORK_KEY, WORK_SYNCED_IDS_KEY } from './config.js';
 
 /** @returns {UsageEvent[]} */
 export function loadEntries() {
@@ -28,6 +28,21 @@ export function loadRitalinEntries() {
 /** @param {RitalinEvent[]} entries @returns {void} */
 export function saveRitalinEntries(entries) {
   localStorage.setItem(RITALIN_KEY, JSON.stringify(entries));
+}
+
+/** @returns {WorkEvent[]} */
+export function loadWorkEntries() {
+  const raw = localStorage.getItem(WORK_KEY);
+  try {
+    return raw ? JSON.parse(raw) : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+/** @param {WorkEvent[]} entries @returns {void} */
+export function saveWorkEntries(entries) {
+  localStorage.setItem(WORK_KEY, JSON.stringify(entries));
 }
 
 /** @returns {string | null} */
@@ -79,10 +94,21 @@ export function saveRitalinSyncedIds(ids) {
   localStorage.setItem(RITALIN_SYNCED_IDS_KEY, JSON.stringify([...ids]));
 }
 
+/** @returns {Set<string>} */
+export function loadWorkSyncedIds() {
+  return loadIdSet(WORK_SYNCED_IDS_KEY);
+}
+
+/** @param {Set<string>} ids @returns {void} */
+export function saveWorkSyncedIds(ids) {
+  localStorage.setItem(WORK_SYNCED_IDS_KEY, JSON.stringify([...ids]));
+}
+
 /** Synced IDs belong to one cloud account, so they are reset when the token changes. @returns {void} */
 function clearSyncedIds() {
   localStorage.removeItem(ASTHMA_SYNCED_IDS_KEY);
   localStorage.removeItem(RITALIN_SYNCED_IDS_KEY);
+  localStorage.removeItem(WORK_SYNCED_IDS_KEY);
 }
 
 /** @returns {boolean} */

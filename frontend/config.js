@@ -8,3 +8,5 @@ export const tokenKey = 'asthma-auth-token';
 export const RITALIN_KEY = 'ritalin-usage-entries';
 export const ASTHMA_SYNCED_IDS_KEY = 'asthma-synced-ids';
 export const RITALIN_SYNCED_IDS_KEY = 'ritalin-synced-ids';
+export const WORK_KEY = 'work-entries';
+export const WORK_SYNCED_IDS_KEY = 'work-synced-ids';

@@ -234,3 +234,69 @@ export async function apiDownloadRitalinEvents(token) {
   }
   return response.json();
 }
+
+/**
+ * @param {string} token
+ * @param {WorkEvent[]} events
+ * @returns {Promise<UploadResult>}
+ */
+export async function apiUploadWorkEvents(token, events) {
+  const cleanEvents = events.map(({ received_at: _received_at, ...eventData }) => eventData);
+  const endpoint = '/work-events/batch';
+  const response = await fetch(`${backendUrl}/work-events/batch`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+    body: JSON.stringify({ events: cleanEvents })
+  });
+  if (!response.ok) {
+    throw await createApiError(response, {
+      operation: 'Upload work events',
+      endpoint,
+      eventIds: sampleEventIds(cleanEvents),
+      eventCount: cleanEvents.length
+    });
+  }
+  const { saved } = await response.json();
+  return { successCount: saved, errorCount: 0 };
+}
+
+/**
+ * @param {string} token
+ * @param {string[]} ids
+ * @returns {Promise<void>}
+ */
+export async function apiDeleteWorkEvents(token, ids) {
+  const endpoint = '/work-events';
+  const response = await fetch(`${backendUrl}/work-events`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+    body: JSON.stringify({ ids })
+  });
+  if (!response.ok) {
+    throw await createApiError(response, {
+      operation: 'Delete work events',
+      endpoint,
+      eventIds: ids.slice(0, 3),
+      eventCount: ids.length
+    });
+  }
+}
+
+/**
+ * @param {string} token
+ * @returns {Promise<{ events: WorkEvent[] }>}
+ */
+export async function apiDownloadWorkEvents(token) {
+  const endpoint = '/work-events';
+  const response = await fetch(`${backendUrl}/work-events`, {
+    method: 'GET',
+    headers: { 'Authorization': `Bearer ${token}` }
+  });
+  if (!response.ok) {
+    if (response.status === 401) {
+      throw new Error('Token expired. Please reconnect.');
+    }
+    throw await createApiError(response, { operation: 'Download work events', endpoint });
+  }
+  return response.json();
+}

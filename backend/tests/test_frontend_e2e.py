@@ -929,6 +929,71 @@ def test_clear_local_data_removes_entries(page: Page, frontend_url: str, backend
     expect(page.locator("#sync-status-text")).to_contain_text("Connected")
 
 
+# --- Work hours sync ---
+
+_WORK_EVENT_JS = (
+    "[{id: 'w1', date: '2026-02-10', timestamp: '2026-02-10T17:00:00.000Z', kind: 'worked', hours: 7.5}]"
+)
+
+
+def _connect_with_injected_token(page: Page, frontend_url: str, backend_url, code: str) -> str:
+    """Point the page at the test backend with a pre-issued token, avoiding the rate-limited endpoint."""
+    import secrets
+
+    from app.storage import load_data, save_data
+
+    backend_base_url, data_file = backend_url
+    page.add_init_script(f"window.backendUrl = '{backend_base_url}';")
+    page.goto(frontend_url)
+    page.evaluate("localStorage.clear()")
+
+    token = secrets.token_hex(32)
+    data = load_data(data_file)
+    data.setdefault("codes", []).append({"code": code, "token": token})
+    save_data(data_file, data)
+
+    page.evaluate(f"localStorage.setItem('asthma-auth-token', '{token}')")
+    return token
+
+
+def test_work_events_sync_to_cloud_and_back(page: Page, frontend_url: str, backend_url):
+    """A locally logged work day uploads to the cloud and downloads onto a fresh device."""
+    from app.storage import load_data
+
+    _, data_file = backend_url
+    _connect_with_injected_token(page, frontend_url, backend_url, "WORKSYNC")
+    page.evaluate(f"localStorage.setItem('work-entries', JSON.stringify({_WORK_EVENT_JS}))")
+    page.reload()
+
+    page.locator("#sync-to-cloud").click()
+    expect(page.locator("#toast")).to_contain_text("Synced", timeout=5000)
+
+    uploaded = [e["event"] for e in load_data(data_file).get("work_events", []) if e["code"] == "WORKSYNC"]
+    assert [(e["id"], e["kind"], e["hours"]) for e in uploaded] == [("w1", "worked", 7.5)]
+
+    page.evaluate("localStorage.removeItem('work-entries')")
+    page.evaluate("localStorage.removeItem('work-synced-ids')")
+    page.reload()
+    page.locator("#sync-from-cloud").click()
+    expect(page.locator("#toast")).to_contain_text("Synced", timeout=5000)
+
+    restored = page.evaluate("JSON.parse(localStorage.getItem('work-entries'))")
+    assert [(e["id"], e["kind"], e["hours"]) for e in restored] == [("w1", "worked", 7.5)]
+
+
+def test_clear_local_data_removes_work_entries(page: Page, frontend_url: str, backend_url):
+    """Clear local data wipes work entries too."""
+    _connect_with_injected_token(page, frontend_url, backend_url, "WORKCLR")
+    page.evaluate(f"localStorage.setItem('work-entries', JSON.stringify({_WORK_EVENT_JS}))")
+    page.reload()
+
+    page.on("dialog", lambda dialog: dialog.accept())
+    page.locator("#clear-local-data").click()
+    expect(page.locator("#toast")).to_contain_text("Local data cleared")
+
+    assert page.evaluate("localStorage.getItem('work-entries')") == "[]"
+
+
 # --- Migration tests ---
 
 def test_v2_migration_converts_old_date_keyed_format(page: Page, frontend_url: str):
