@@ -8,14 +8,21 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime
 from functools import wraps
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from dotenv import load_dotenv
 from flask import Flask, jsonify, request
 from flask_cors import CORS
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+)
 from webauthn import (
     generate_authentication_options,
     generate_registration_options,
@@ -94,6 +101,28 @@ class RitalinEvent(BaseEvent):
     """A Ritalin dose event."""
 
     count: int = Field(..., ge=1, description="Number of doses (at least 1)")
+
+
+class WorkEvent(BaseEvent):
+    """One day of work hours: hours worked, or a whole day of vacation or sickness."""
+
+    kind: Literal["worked", "vacation", "sick"] = Field(
+        ..., description="'worked', or a whole day off: 'vacation' or 'sick'"
+    )
+    hours: float = Field(
+        ..., ge=0, le=24, description="Hours worked; 0 for a day off"
+    )
+
+    @field_validator("hours")
+    @classmethod
+    def validate_hours_match_kind(cls, v: float, info: ValidationInfo) -> float:
+        """A worked day needs hours above 0; a day off has exactly 0."""
+        kind = info.data.get("kind")
+        if kind == "worked" and v <= 0:
+            raise ValueError("Hours must be above 0 for a worked day")
+        if kind in ("vacation", "sick") and v != 0:
+            raise ValueError("Hours must be 0 for a day off")
+        return v
 
 
 def _event_validation_error_response(
@@ -856,6 +885,150 @@ def create_app(
             return jsonify({"error": "Invalid token"}), 401
 
         log_repository.delete_ritalin_events(code, ids)
+        return jsonify({"deleted": len(ids)})
+
+    @app.post("/work-events")
+    @require_auth()
+    @limiter.limit("100 per minute")
+    def save_work_event() -> Any:
+        """
+        Save a single work-hours event for the authenticated user.
+
+        Requires:
+            Authorization: Bearer <token> header
+
+        Body:
+            JSON: {"event": {"id", "date", "timestamp", "kind", "hours"}}
+
+        Returns:
+            JSON: {"status": "saved"}
+        """
+        payload = request.get_json(silent=True) or {}
+        event = payload.get("event")
+
+        if not isinstance(event, dict):
+            return jsonify({"error": "'event' (object) is required"}), 400
+
+        try:
+            WorkEvent(**event)
+        except ValidationError as e:
+            first_error = e.errors()[0]
+            field = first_error["loc"][0] if first_error["loc"] else "event"
+            message = first_error["msg"]
+            logger.warning(
+                "Invalid work event rejected: %s (field=%s, payload=%r)",
+                message,
+                field,
+                event,
+            )
+            return jsonify({"error": f"Validation error in '{field}': {message}"}), 400
+
+        auth_header = request.headers.get("Authorization", "")
+        token = auth_header.split()[1]
+        code = code_repository.get_code_for_token(token)
+        if not code:
+            return jsonify({"error": "Invalid token"}), 401
+
+        log_repository.save_work_event(code, event)
+        return jsonify({"status": "saved"})
+
+    @app.post("/work-events/batch")
+    @require_auth()
+    @limiter.limit("20 per minute")
+    def save_work_events_batch() -> Any:
+        """
+        Save multiple work-hours events in one request.
+
+        Requires:
+            Authorization: Bearer <token> header
+
+        Body:
+            JSON: {"events": [{"id", "date", "timestamp", "kind", "hours"}, ...]}
+
+        Returns:
+            JSON: {"saved": N, "duplicates": M}
+        """
+        payload = request.get_json(silent=True) or {}
+        events = payload.get("events")
+
+        if not isinstance(events, list):
+            return jsonify({"error": "'events' (array) is required"}), 400
+
+        for index, event in enumerate(events):
+            if not isinstance(event, dict):
+                return jsonify(
+                    {"error": "Each event must be an object", "index": index}
+                ), 400
+            event_data = cast(dict[str, Any], event)
+            try:
+                WorkEvent(**event_data)
+            except ValidationError as e:
+                first_error = e.errors()[0]
+                field = first_error["loc"][0] if first_error["loc"] else "event"
+                message = first_error["msg"]
+                logger.warning(
+                    "Invalid work event rejected: %s (field=%s, payload=%r)",
+                    message,
+                    field,
+                    event_data,
+                )
+                return _event_validation_error_response(e, event_data, index)
+
+        auth_header = request.headers.get("Authorization", "")
+        token = auth_header.split()[1]
+        code = code_repository.get_code_for_token(token)
+        if not code:
+            return jsonify({"error": "Invalid token"}), 401
+
+        saved = log_repository.save_work_events_batch(code, events)
+        return jsonify({"saved": saved, "duplicates": len(events) - saved})
+
+    @app.get("/work-events")
+    @require_auth()
+    @limiter.limit("100 per minute")
+    def get_work_events() -> Any:
+        """
+        Retrieve all work-hours events for the authenticated user.
+
+        Requires:
+            Authorization: Bearer <token> header
+
+        Returns:
+            JSON: {"events": [{"id", "date", "timestamp", "kind", "hours", "received_at"}]}
+        """
+        auth_header = request.headers.get("Authorization", "")
+        token = auth_header.split()[1]
+        code = code_repository.get_code_for_token(token)
+        if not code:
+            return jsonify({"error": "Invalid token"}), 401
+
+        return jsonify({"events": log_repository.get_work_events(code)})
+
+    @app.delete("/work-events")
+    @require_auth()
+    @limiter.limit("100 per minute")
+    def delete_work_events() -> Any:
+        """
+        Delete work-hours events by ID for the authenticated user.
+
+        Body:
+            JSON: {"ids": ["id1", "id2", ...]}
+
+        Returns:
+            JSON: {"deleted": N}
+        """
+        payload = request.get_json(silent=True) or {}
+        ids = payload.get("ids")
+        if not isinstance(ids, list):
+            return jsonify({"error": "'ids' (array) is required"}), 400
+
+        auth_header = request.headers.get("Authorization", "")
+        token = auth_header.split()[1]
+        code = code_repository.get_code_for_token(token)
+        if not code:
+            return jsonify({"error": "Invalid token"}), 401
+
+        log_repository.delete_work_events(code, ids)
         return jsonify({"deleted": len(ids)})
 
     @app.get("/health")

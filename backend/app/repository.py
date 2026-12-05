@@ -16,6 +16,7 @@ from .sqlite_storage import (
     CodeEntry,
     RitalinEventData,
     SqliteStorage,
+    WorkEventData,
 )
 from .storage import load_data, save_data
 
@@ -377,6 +378,78 @@ class LogRepository:
                 for entry in data.get("ritalin_events", [])
                 if entry.get("code") == code
             ]
+
+    def save_work_events_batch(self, code: str, events: list[dict[str, Any]]) -> int:
+        """
+        Save multiple work-hours events in one operation, skipping any with IDs that already exist.
+
+        Returns the number of new events saved.
+        """
+        with self._lock:
+            if self._sqlite:
+                existing_ids: set[str | None] = {e["id"] for e in self._sqlite.get_work_events(code)}
+            else:
+                existing_ids = {
+                    entry["event"].get("id")
+                    for entry in load_data(self.data_file).get("work_events", [])
+                    if entry.get("code") == code
+                }
+            received_at = datetime.now(UTC).isoformat()
+            new_entries = [
+                {"code": code, "event": event_data, "received_at": received_at}
+                for event_data in events
+                if event_data.get("id") not in existing_ids
+            ]
+            if new_entries:
+                data = load_data(self.data_file)
+                data.setdefault("work_events", []).extend(new_entries)
+                save_data(self.data_file, data)
+                if self._sqlite:
+                    for entry in new_entries:
+                        self._sqlite.insert_work_event(code, cast(WorkEventData, entry["event"]), received_at)
+            return len(new_entries)
+
+    def save_work_event(self, code: str, event_data: dict[str, Any]) -> None:
+        """Save a work-hours event for a user, skipping if the same id already exists."""
+        self.save_work_events_batch(code, [event_data])
+
+    def get_work_events(self, code: str) -> list[dict[str, Any]]:
+        """
+        Retrieve all work-hours events for a user.
+
+        Returns:
+            List of events with id, date, timestamp, kind, hours, received_at
+        """
+        if self._sqlite:
+            return [cast(dict[str, Any], e) for e in self._sqlite.get_work_events(code)]
+        with self._lock:
+            data = load_data(self.data_file)
+            return [
+                {
+                    "id": entry["event"]["id"],
+                    "date": entry["event"]["date"],
+                    "timestamp": entry["event"]["timestamp"],
+                    "kind": entry["event"]["kind"],
+                    "hours": entry["event"]["hours"],
+                    "received_at": entry["received_at"],
+                }
+                for entry in data.get("work_events", [])
+                if entry.get("code") == code
+            ]
+
+    def delete_work_events(self, code: str, ids: list[str]) -> None:
+        """Remove work-hours events by ID for a user. Unknown IDs are silently ignored."""
+        id_set = set(ids)
+        with self._lock:
+            data = load_data(self.data_file)
+            data["work_events"] = [
+                entry for entry in data.get("work_events", [])
+                if not (entry.get("code") == code and entry["event"].get("id") in id_set)
+            ]
+            save_data(self.data_file, data)
+            if self._sqlite:
+                for event_id in ids:
+                    self._sqlite.delete_work_event(code, event_id)
 
     def delete_events(self, code: str, ids: list[str]) -> None:
         """Remove asthma events by ID for a user. Unknown IDs are silently ignored."""
