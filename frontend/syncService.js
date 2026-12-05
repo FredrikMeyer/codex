@@ -2,7 +2,7 @@ import { reconcile, unsyncedEntries } from './tracker.js';
 import { saveEntries, saveRitalinEntries, getToken, setToken, clearToken, hasToken, loadAsthmaSyncedIds, saveAsthmaSyncedIds, loadRitalinSyncedIds, saveRitalinSyncedIds } from './storage.js';
 import { apiGenerateCode, apiGenerateToken, apiFetchCode, apiUploadEvents, apiDownloadEvents, apiUploadRitalinEvents, apiDownloadRitalinEvents, apiDeleteEvents, apiDeleteRitalinEvents } from './api.js';
 import { toast, updateSyncStatus as renderSyncStatus } from './ui.js';
-import { passkeysSupported, registerPasskey, signInWithPasskey } from './passkeys.js';
+import { listPasskeys, passkeysSupported, registerPasskey, renamePasskey, signInWithPasskey } from './passkeys.js';
 
 // DOM elements
 const syncStatusText = document.getElementById('sync-status-text');
@@ -20,6 +20,10 @@ const enterTokenBtn = /** @type {HTMLButtonElement} */ (document.getElementById(
 const showCodeBtn = /** @type {HTMLButtonElement} */ (document.getElementById('show-code'));
 const passkeyRegisterBtn = /** @type {HTMLButtonElement} */ (document.getElementById('passkey-register'));
 const passkeySignInBtn = /** @type {HTMLButtonElement} */ (document.getElementById('passkey-sign-in'));
+const passkeyDetails = /** @type {HTMLDetailsElement} */ (document.getElementById('passkey-details'));
+const passkeyList = /** @type {HTMLElement} */ (document.getElementById('passkey-list'));
+const passkeyListStatus = /** @type {HTMLElement} */ (document.getElementById('passkey-list-status'));
+const passkeyLabel = /** @type {HTMLInputElement} */ (document.getElementById('passkey-label'));
 const syncFromCloudBtn = /** @type {HTMLButtonElement} */ (document.getElementById('sync-from-cloud'));
 const syncToCloudBtn = /** @type {HTMLButtonElement} */ (document.getElementById('sync-to-cloud'));
 const syncCollapses = /** @type {NodeListOf<HTMLDetailsElement>} */ (document.querySelectorAll('.sync-collapse'));
@@ -44,13 +48,60 @@ let _onSynced;
 let _onRitalinSynced;
 /** @type {(() => void) | undefined} */
 let _onLocalDataCleared;
+let passkeyListRequest = 0;
 
 /** @returns {void} */
 function updateSyncStatus() {
+  passkeyListRequest++;
+  passkeyList.replaceChildren();
+  passkeyListStatus.textContent = '';
+  if (hasToken() && passkeyDetails.open) void refreshPasskeys();
   renderSyncStatus(hasToken(), {
     syncStatusText, syncStatusDot, syncSetupSection, syncConfiguredSection,
     syncFromCloudBtn, syncToCloudBtn
   });
+}
+
+/** @returns {Promise<void>} */
+async function refreshPasskeys() {
+  const token = getToken();
+  if (!token) return;
+  const request = ++passkeyListRequest;
+  passkeyList.replaceChildren();
+  passkeyListStatus.textContent = 'Loading passkeys...';
+  try {
+    const passkeys = await listPasskeys(token);
+    if (getToken() !== token || request !== passkeyListRequest) return;
+    passkeyListStatus.textContent = passkeys.length ? '' : 'No passkeys yet.';
+    for (const passkey of passkeys) {
+      const item = document.createElement('li');
+      const description = document.createElement('span');
+      const date = new Date(passkey.created_at);
+      description.textContent = `${passkey.label} — added ${Number.isNaN(date.getTime()) ? passkey.created_at : date.toLocaleDateString()}`;
+      const rename = document.createElement('button');
+      rename.type = 'button';
+      rename.textContent = 'Rename';
+      rename.setAttribute('aria-label', `Rename ${passkey.label}`);
+      rename.addEventListener('click', async () => {
+        const label = window.prompt('Passkey name (up to 80 characters)', passkey.label);
+        if (label === null) return;
+        if (!label.trim() || label.trim().length > 80) { toast('Enter a name of 1 to 80 characters.'); return; }
+        try {
+          await renamePasskey(token, passkey.id, label.trim());
+          if (getToken() === token) await refreshPasskeys();
+        } catch (error) {
+          toast('Could not rename passkey. Check your connection.');
+          console.error('Passkey rename failed:', error);
+        }
+      });
+      item.append(description, document.createTextNode(' '), rename);
+      passkeyList.append(item);
+    }
+  } catch (error) {
+    if (getToken() !== token || request !== passkeyListRequest) return;
+    passkeyListStatus.textContent = 'Could not load passkeys. Check your connection and reopen this section.';
+    console.error('Passkey list failed:', error);
+  }
 }
 
 /** @returns {Promise<void>} */
@@ -377,6 +428,7 @@ export function initSyncService({ getEntries, setEntries, getRitalinEntries, set
   disconnectBtn.addEventListener('click', disconnectSync);
   clearLocalDataBtn.addEventListener('click', clearLocalData);
   showCodeBtn.addEventListener('click', showCode);
+  passkeyDetails.addEventListener('toggle', () => { if (passkeyDetails.open) void refreshPasskeys(); });
   const supported = passkeysSupported();
   passkeyRegisterBtn.disabled = !supported;
   passkeySignInBtn.disabled = !supported;
@@ -389,8 +441,10 @@ export function initSyncService({ getEntries, setEntries, getRitalinEntries, set
     if (!token) return;
     passkeyRegisterBtn.disabled = true;
     try {
-      await registerPasskey(token);
+      await registerPasskey(token, passkeyLabel.value.trim());
+      passkeyLabel.value = '';
       toast('Passkey set up. Keep your existing sign-in method for recovery.');
+      if (getToken() === token) await refreshPasskeys();
     } catch (error) {
       toast('Could not set up passkey. Check your connection or try again.');
       console.error('Passkey registration failed:', error);

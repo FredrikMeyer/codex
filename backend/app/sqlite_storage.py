@@ -28,6 +28,7 @@ class PasskeyCredential(TypedDict):
     public_key: bytes
     sign_count: int
     created_at: str
+    label: NotRequired[str]
     device_type: NotRequired[str | None]
     backed_up: NotRequired[bool | None]
     transports: NotRequired[list[str] | None]
@@ -36,7 +37,7 @@ class PasskeyCredential(TypedDict):
 def _passkey_credential_from_row(row: sqlite3.Row) -> PasskeyCredential:
     credential = PasskeyCredential(
         credential_id=row["credential_id"], code=row["code"], public_key=row["public_key"],
-        sign_count=row["sign_count"], created_at=row["created_at"],
+        sign_count=row["sign_count"], created_at=row["created_at"], label=row["label"],
     )
     if row["device_type"] is not None:
         credential["device_type"] = row["device_type"]
@@ -175,7 +176,7 @@ class SqliteStorage:
             with self._conn:
                 self._conn.execute("BEGIN IMMEDIATE")
                 columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(passkey_credentials)")}
-                for name, sql_type in (("device_type", "TEXT"), ("backed_up", "INTEGER"), ("transports", "TEXT")):
+                for name, sql_type in (("device_type", "TEXT"), ("backed_up", "INTEGER"), ("transports", "TEXT"), ("label", "TEXT NOT NULL DEFAULT 'Passkey'")):
                     if name not in columns:
                         self._conn.execute(f"ALTER TABLE passkey_credentials ADD COLUMN {name} {sql_type}")
 
@@ -269,9 +270,10 @@ class SqliteStorage:
                 raise ValueError("Account has no passkey user handle")
             self._conn.execute(
                 """INSERT INTO passkey_credentials
-                   (credential_id, code, public_key, sign_count, created_at, device_type, backed_up, transports)
-                   VALUES (:credential_id, :code, :public_key, :sign_count, :created_at, :device_type, :backed_up, :transports)""",
+                   (credential_id, code, public_key, sign_count, created_at, device_type, backed_up, transports, label)
+                   VALUES (:credential_id, :code, :public_key, :sign_count, :created_at, :device_type, :backed_up, :transports, :label)""",
                 {**credential, "device_type": credential.get("device_type"),
+                 "label": credential.get("label", "Passkey"),
                  "backed_up": credential.get("backed_up"),
                  "transports": json.dumps(credential["transports"]) if credential.get("transports") is not None else None},
             )
@@ -305,6 +307,15 @@ class SqliteStorage:
                 (code,),
             ).fetchall()
             return [_passkey_credential_from_row(row) for row in rows]
+
+    def rename_passkey(self, code: str, credential_id: bytes, label: str) -> bool:
+        """Rename a credential only if it belongs to the account."""
+        with self._lock, self._conn:
+            cursor = self._conn.execute(
+                "UPDATE passkey_credentials SET label = ? WHERE code = ? AND credential_id = ?",
+                (label, code, credential_id),
+            )
+            return cursor.rowcount == 1
 
     def upsert_code(self, entry: CodeEntry) -> None:
         """Insert or replace a code entry."""

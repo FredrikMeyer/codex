@@ -248,6 +248,38 @@ def create_app(
 
         return decorator
 
+    @app.get("/passkeys")
+    @require_auth()
+    def list_passkeys() -> Any:
+        if sqlite is None:
+            return jsonify({"error": "Passkeys require SQLite storage"}), 503
+        code = code_repository.get_code_for_token(request.headers["Authorization"].split()[1])
+        if code is None:
+            return jsonify({"error": "Invalid token"}), 401
+        return jsonify({"passkeys": [
+            {"id": bytes_to_base64url(item["credential_id"]), "label": item.get("label", "Passkey"), "created_at": item["created_at"]}
+            for item in sqlite.list_passkey_credentials(code)
+        ]})
+
+    @app.post("/passkeys/label")
+    @require_auth()
+    def label_passkey() -> Any:
+        if sqlite is None:
+            return jsonify({"error": "Passkeys require SQLite storage"}), 503
+        code = code_repository.get_code_for_token(request.headers["Authorization"].split()[1])
+        if code is None:
+            return jsonify({"error": "Invalid token"}), 401
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict) or not isinstance(payload.get("id"), str) or not isinstance(payload.get("label"), str):
+            return jsonify({"error": "Passkey ID and label are required"}), 400
+        label = payload["label"].strip()
+        if not label or len(label) > 80:
+            return jsonify({"error": "Label must be between 1 and 80 characters"}), 400
+        for item in sqlite.list_passkey_credentials(code):
+            if bytes_to_base64url(item["credential_id"]) == payload["id"] and sqlite.rename_passkey(code, item["credential_id"], label):
+                return jsonify({"status": "updated"})
+        return jsonify({"error": "Passkey not found"}), 404
+
     @app.post("/passkeys/register/options")
     @limiter.limit("10 per minute")
     @require_auth()
@@ -284,6 +316,9 @@ def create_app(
         payload = request.get_json(silent=True)
         if not isinstance(payload, dict) or not isinstance(payload.get("challenge_id"), str) or not isinstance(payload.get("credential"), dict):
             return jsonify({"error": "Challenge ID and credential are required"}), 400
+        label = payload.get("label", "")
+        if not isinstance(label, str) or len(label.strip()) > 80:
+            return jsonify({"error": "Label must be at most 80 characters"}), 400
         challenge = sqlite.consume_passkey_challenge(payload["challenge_id"], "registration", code)
         if challenge is None:
             return jsonify({"error": "Invalid or expired challenge"}), 400
@@ -301,6 +336,7 @@ def create_app(
             sqlite.add_passkey_credential(PasskeyCredential(
                 credential_id=result.credential_id, code=code, public_key=result.credential_public_key,
                 sign_count=result.sign_count, created_at=datetime.now(UTC).isoformat(),
+                label=label.strip() or "Passkey",
                 device_type=result.credential_device_type.value, backed_up=result.credential_backed_up,
                 transports=[transport.value for transport in transports] if transports is not None else None,
             ))

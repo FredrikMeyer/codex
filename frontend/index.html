@@ -94,8 +94,15 @@
             <span>More options</span>
           </summary>
           <p class="hint">Syncs both asthma and Ritalin events across your devices.</p>
+          <details id="passkey-details">
+            <summary>My passkeys</summary>
+            <p id="passkey-list-status" class="hint" aria-live="polite"></p>
+            <ul id="passkey-list"></ul>
+            <label for="passkey-label">Name for a new passkey (optional)</label>
+            <input id="passkey-label" type="text" maxlength="80" placeholder="Passkey">
+            <button id="passkey-register" class="ghost" type="button">Add passkey</button>
+          </details>
           <div class="button-group sync-extras-buttons">
-            <button id="passkey-register" class="ghost" type="button">Set up passkey</button>
             <button id="show-code" class="ghost">Show My Code</button>
             <button id="disconnect-sync" class="ghost">Disconnect</button>
             <button id="clear-local-data" class="ghost danger">Clear local data</button>

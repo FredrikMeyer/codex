@@ -94,3 +94,43 @@ def test_registration_unavailable_in_json_only_mode(tmp_path: Path) -> None:
         token = client.post("/generate-token", json={"code": code}).get_json()["token"]
         response = client.post("/passkeys/register/options", headers={"Authorization": f"Bearer {token}"})
         assert response.status_code == 503
+
+
+def test_list_and_rename_are_account_scoped_and_survive_restart(tmp_path: Path) -> None:
+    db = tmp_path / "data.db"
+    data = tmp_path / "data.json"
+    app = create_app(data, db)
+    with app.test_client() as client:
+        codes = [client.post("/generate-code").get_json()["code"] for _ in range(2)]
+        tokens = [client.post("/generate-token", json={"code": code}).get_json()["token"] for code in codes]
+        first, second = [{"Authorization": f"Bearer {token}"} for token in tokens]
+        options = client.post("/passkeys/register/options", headers=first).get_json()
+        payload = {"challenge_id": options["challenge_id"], "credential": registration(options["options"]), "label": "  Phone  "}
+        assert client.post("/passkeys/register/verify", headers=first, json=payload).status_code == 201
+        assert client.get("/passkeys").status_code == 401
+        entry = client.get("/passkeys", headers=first).get_json()["passkeys"][0]
+        assert set(entry) == {"id", "label", "created_at"}
+        assert entry["label"] == "Phone"
+        assert client.get("/passkeys", headers=second).get_json()["passkeys"] == []
+        assert client.post("/passkeys/label", headers=second, json={"id": entry["id"], "label": "Other"}).status_code == 404
+        assert client.post("/passkeys/label", headers=first, json={"id": entry["id"], "label": " "}).status_code == 400
+        assert client.post("/passkeys/label", headers=first, json={"id": entry["id"], "label": "Laptop"}).status_code == 200
+    restarted = create_app(data, db)
+    with restarted.test_client() as client:
+        assert client.get("/passkeys", headers=first).get_json()["passkeys"][0]["label"] == "Laptop"
+
+
+def test_existing_credentials_receive_default_label(tmp_path: Path) -> None:
+    import sqlite3
+
+    db = tmp_path / "legacy.db"
+    with sqlite3.connect(db) as conn:
+        conn.execute("CREATE TABLE passkey_credentials (credential_id BLOB PRIMARY KEY, code TEXT NOT NULL, public_key BLOB NOT NULL, sign_count INTEGER NOT NULL, created_at TEXT NOT NULL)")
+        conn.execute("INSERT INTO passkey_credentials VALUES (?, ?, ?, ?, ?)", (b"id", "ABC123", b"key", 0, "2026-01-01"))
+    storage = SqliteStorage(db)
+    try:
+        credential = storage.list_passkey_credentials("ABC123")[0]
+        assert credential["label"] == "Passkey"
+        assert credential["credential_id"] == b"id" and credential["public_key"] == b"key"
+    finally:
+        storage.close()

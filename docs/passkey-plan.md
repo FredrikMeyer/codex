@@ -2,6 +2,8 @@
 
 Goal: let users connect devices using passkeys while keeping existing sessions and offline logging working. Assume recovery codes as a fallback until a recovery method is chosen.
 
+See [passkey management and recovery](passkey-management-recovery-plan.md) for the proposed user flows and implementation order.
+
 ## Design constraints
 
 - WebAuthn runs at the frontend origin. The production PWA is at `https://fredrikmeyer.net/codex/`, and the API is at `https://asthma.fredrikmeyer.net`. Use `https://fredrikmeyer.net` as the expected frontend origin and plan for `fredrikmeyer.net` as the relying-party ID; the `/codex/` path is not part of either value. Verify production CORS allows this origin and configure local development separately. A later domain change affects existing passkeys.

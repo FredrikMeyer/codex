@@ -27,8 +27,8 @@ export function passkeysSupported() {
   return window.isSecureContext && typeof window.PublicKeyCredential !== 'undefined' && !!navigator.credentials;
 }
 
-/** @param {string} token @returns {Promise<void>} */
-export async function registerPasskey(token) {
+/** @param {string} token @param {string} label @returns {Promise<void>} */
+export async function registerPasskey(token, label) {
   const { challenge_id, options } = await post('/passkeys/register/options', {}, token);
   const publicKey = {
     ...options, challenge: decode(options.challenge),
@@ -38,11 +38,23 @@ export async function registerPasskey(token) {
   const credential = /** @type {PublicKeyCredential | null} */ (await navigator.credentials.create({ publicKey }));
   if (!credential) throw new Error('Passkey creation cancelled.');
   const response = /** @type {AuthenticatorAttestationResponse} */ (credential.response);
-  await post('/passkeys/register/verify', { challenge_id, credential: {
+  await post('/passkeys/register/verify', { challenge_id, label, credential: {
     id: credential.id, rawId: encode(credential.rawId), type: credential.type,
     response: { clientDataJSON: encode(response.clientDataJSON), attestationObject: encode(response.attestationObject),
       transports: typeof response.getTransports === 'function' ? response.getTransports() : [] }
   } }, token);
+}
+
+/** @param {string} token @returns {Promise<Array<{id: string, label: string, created_at: string}>>} */
+export async function listPasskeys(token) {
+  const response = await fetch(`${backendUrl}/passkeys`, { headers: { Authorization: `Bearer ${token}` } });
+  if (!response.ok) throw new Error('Could not load passkeys.');
+  return (await response.json()).passkeys;
+}
+
+/** @param {string} token @param {string} id @param {string} label @returns {Promise<void>} */
+export async function renamePasskey(token, id, label) {
+  await post('/passkeys/label', { id, label }, token);
 }
 
 /** @returns {Promise<string>} */
