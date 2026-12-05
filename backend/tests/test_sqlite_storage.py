@@ -8,6 +8,7 @@ import sqlite3
 from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
@@ -17,6 +18,7 @@ from app.sqlite_storage import (
     PasskeyCredential,
     RitalinEventData,
     SqliteStorage,
+    WorkEventData,
 )
 
 
@@ -72,6 +74,17 @@ def _ritalin_event(
     count: int = 1,
 ) -> RitalinEventData:
     return {"id": id, "date": date, "timestamp": timestamp, "count": count}
+
+
+def _work_event(
+    *,
+    id: str = "work-1",
+    date: str = "2026-12-01",
+    timestamp: str = "2026-12-01T17:00:00.000Z",
+    kind: Literal["worked", "vacation", "sick"] = "worked",
+    hours: float = 7.5,
+) -> WorkEventData:
+    return {"id": id, "date": date, "timestamp": timestamp, "kind": kind, "hours": hours}
 
 
 # --- codes ---
@@ -384,6 +397,47 @@ def test_get_ritalin_events_filters_by_code(storage: SqliteStorage) -> None:
     storage.insert_ritalin_event("USER2", _ritalin_event(id="r2"), "2026-03-01T08:01:00Z")
     assert len(storage.get_ritalin_events("USER1")) == 1
     assert storage.get_ritalin_events("USER1")[0]["id"] == "r1"
+
+
+# --- work events ---
+
+def test_insert_and_get_work_event_round_trips_all_fields(storage: SqliteStorage) -> None:
+    storage.insert_work_event("ABC123", _work_event(), "2026-12-01T17:01:00Z")
+    assert storage.get_work_events("ABC123") == [
+        {
+            "id": "work-1",
+            "date": "2026-12-01",
+            "timestamp": "2026-12-01T17:00:00.000Z",
+            "kind": "worked",
+            "hours": 7.5,
+            "received_at": "2026-12-01T17:01:00Z",
+        }
+    ]
+
+
+def test_insert_work_event_ignores_duplicate_id(storage: SqliteStorage) -> None:
+    storage.insert_work_event("ABC123", _work_event(), "2026-12-01T17:01:00Z")
+    storage.insert_work_event("ABC123", _work_event(hours=3.0), "2026-12-01T17:02:00Z")
+    events = storage.get_work_events("ABC123")
+    assert len(events) == 1
+    assert events[0]["hours"] == 7.5
+
+
+def test_delete_work_event_removes_only_that_users_event(storage: SqliteStorage) -> None:
+    storage.insert_work_event("USER1", _work_event(id="w1"), "2026-12-01T17:01:00Z")
+    storage.insert_work_event("USER2", _work_event(id="w2"), "2026-12-01T17:01:00Z")
+    storage.delete_work_event("USER2", "w1")
+    assert len(storage.get_work_events("USER1")) == 1
+    storage.delete_work_event("USER1", "w1")
+    assert storage.get_work_events("USER1") == []
+    assert len(storage.get_work_events("USER2")) == 1
+
+
+def test_work_events_are_scoped_per_code(storage: SqliteStorage) -> None:
+    storage.insert_work_event("USER1", _work_event(id="w1"), "2026-12-01T17:01:00Z")
+    storage.insert_work_event("USER2", _work_event(id="w2"), "2026-12-01T17:01:00Z")
+    assert [e["id"] for e in storage.get_work_events("USER1")] == ["w1"]
+    assert storage.get_work_events("NOBODY") == []
 
 
 # --- token queries ---
