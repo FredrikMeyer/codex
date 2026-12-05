@@ -459,10 +459,18 @@ def test_passkey_register_and_sign_in_in_browser(page: Page, frontend_url: str, 
         page.get_by_text("Recovery codes", exact=True).click()
         page.locator("#recovery-generate").click()
         expect(page.locator("#recovery-codes")).not_to_be_empty()
-        assert len(page.locator("#recovery-codes").inner_text().splitlines()) == 10
+        recovery_codes = page.locator("#recovery-codes").inner_text().splitlines()
+        assert len(recovery_codes) == 10
         page.locator("#recovery-confirm").click()
         expect(page.locator("#recovery-pending")).to_be_hidden()
         assert page.locator("#recovery-codes").inner_text() == ""
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.locator("#disconnect-sync").click()
+        expect(page.locator("#sync-status-text")).to_have_text("Not configured")
+        page.locator("#recovery-input").fill(recovery_codes[0])
+        page.locator("#recovery-sign-in").click()
+        expect(page.locator("#sync-status-text")).to_have_text("Connected")
+        assert page.locator("#recovery-input").input_value() == ""
         page.once("dialog", lambda dialog: dialog.accept())
         page.locator("#disconnect-sync").click()
         expect(page.locator("#sync-status-text")).to_have_text("Not configured")

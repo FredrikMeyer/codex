@@ -67,6 +67,12 @@ export async function activateRecoveryCodes(token, batchId) {
   await post('/recovery-codes/activate', { batch_id: batchId }, token);
 }
 
+/** @param {string} code @returns {Promise<string>} */
+export async function redeemRecoveryCode(code) {
+  const result = await post('/recovery-codes/redeem', { code }, null);
+  return result.token;
+}
+
 /** @returns {Promise<string>} */
 export async function signInWithPasskey() {
   const { challenge_id, options } = await post('/passkeys/login/options', {}, null);

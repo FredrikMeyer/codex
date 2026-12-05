@@ -10,6 +10,7 @@ import secrets
 import sqlite3
 import threading
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, NotRequired, TypedDict
 
@@ -161,6 +162,9 @@ class SqliteStorage:
                 );
                 CREATE TABLE IF NOT EXISTS recovery_verifications_v1 (
                     token_hash TEXT PRIMARY KEY, code TEXT NOT NULL, expires_at INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS recovery_attempts_v1 (
+                    source_hash TEXT PRIMARY KEY, window_start INTEGER NOT NULL, attempts INTEGER NOT NULL
                 );
 
                 CREATE TABLE IF NOT EXISTS asthma_events (
@@ -366,6 +370,33 @@ class SqliteStorage:
             self._conn.execute("DELETE FROM recovery_batches_v1 WHERE code = ? AND state = 'active'", (code,))
             self._conn.execute("UPDATE recovery_batches_v1 SET state = 'active' WHERE batch_id = ?", (batch_id,))
             return True
+
+    def redeem_recovery_code(self, recovery_code: str, source: str) -> tuple[Literal["ok", "invalid", "limited"], str | None]:
+        """Rate-limit, consume an active code and issue a token in one transaction."""
+        now = int(time.time())
+        source_hash = hashlib.sha256(source.encode()).hexdigest()
+        digest = hashlib.sha256(recovery_code.encode()).hexdigest()
+        token = secrets.token_hex(32)
+        token_hash = hashlib.sha256(token.encode()).hexdigest()
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            self._conn.execute("DELETE FROM recovery_attempts_v1 WHERE window_start <= ?", (now - 900,))
+            self._conn.execute(
+                "INSERT INTO recovery_attempts_v1 VALUES (?, ?, 1) ON CONFLICT(source_hash) DO UPDATE SET attempts = attempts + 1",
+                (source_hash, now),
+            )
+            attempts = self._conn.execute("SELECT attempts FROM recovery_attempts_v1 WHERE source_hash = ?", (source_hash,)).fetchone()[0]
+            if attempts > 10:
+                return "limited", None
+            row = self._conn.execute(
+                "SELECT b.code FROM recovery_codes_v1 c JOIN recovery_batches_v1 b ON c.batch_id = b.batch_id WHERE c.digest = ? AND b.state = 'active'",
+                (digest,),
+            ).fetchone()
+            if row is None:
+                return "invalid", None
+            self._conn.execute("DELETE FROM recovery_codes_v1 WHERE digest = ?", (digest,))
+            self._conn.execute("INSERT INTO auth_tokens (token_hash, code, created_at) VALUES (?, ?, ?)", (token_hash, row["code"], datetime.now(UTC).isoformat()))
+            return "ok", token
 
     def upsert_code(self, entry: CodeEntry) -> None:
         """Insert or replace a code entry."""

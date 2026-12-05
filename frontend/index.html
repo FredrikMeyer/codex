@@ -60,6 +60,13 @@
             <button id="passkey-sign-in" class="primary" type="button">Sign in with passkey</button>
           </div>
           <div class="setup-step">
+            <p class="hint">Use a saved recovery code. Each code works once. If sign-in fails after submitting a code, try another saved code.</p>
+            <div class="code-input-group">
+              <input type="text" id="recovery-input" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Recovery code">
+              <button id="recovery-sign-in" class="primary" type="button">Use recovery code</button>
+            </div>
+          </div>
+          <div class="setup-step">
             <p class="hint">Option 1: Generate a new code</p>
             <button id="generate-code" class="ghost" type="button">Generate Code</button>
             <div id="generated-code" class="code-display"></div>
@@ -105,7 +112,6 @@
           <details>
             <summary>Recovery codes</summary>
             <p class="hint">Save these codes somewhere safe. Anyone with a code can use it to access your account. Each code will work once. You need a passkey to create or replace codes.</p>
-            <p class="hint">Recovery-code sign-in is not available yet. Keep your existing sign-in methods.</p>
             <button id="recovery-generate" class="ghost" type="button">Create recovery codes</button>
             <div id="recovery-pending" hidden>
               <p>Save these codes now. They will not be shown again. Your previous codes stay active until you confirm.</p>

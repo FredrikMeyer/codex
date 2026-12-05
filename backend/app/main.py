@@ -431,6 +431,22 @@ def create_app(
             return jsonify({"error": "Invalid or expired batch"}), 400
         return jsonify({"status": "active"})
 
+    @app.post("/recovery-codes/redeem")
+    def redeem_recovery_code() -> Any:
+        if sqlite is None:
+            return jsonify({"error": "Recovery codes require SQLite storage"}), 503
+        payload = request.get_json(silent=True)
+        value = payload.get("code") if isinstance(payload, dict) else None
+        value = value.strip().lower() if isinstance(value, str) and len(value) <= 128 else ""
+        status, token = sqlite.redeem_recovery_code(value, get_remote_address())
+        if status == "limited":
+            return jsonify({"error": "Too many attempts. Try again later."}), 429
+        if status != "ok":
+            return jsonify({"error": "Invalid or already used recovery code"}), 400
+        response = jsonify({"token": token})
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     @app.post("/generate-code")
     @limiter.limit("5 per hour")
     def generate_code() -> Any:
