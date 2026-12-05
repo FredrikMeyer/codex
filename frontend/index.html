@@ -32,6 +32,7 @@
     <nav class="tab-bar" role="tablist">
       <button class="tab active" data-tab="asthma" role="tab" aria-selected="true">Asthma</button>
       <button class="tab" data-tab="ritalin" role="tab" aria-selected="false">Ritalin</button>
+      <button class="tab" data-tab="work" role="tab" aria-selected="false">Work</button>
     </nav>
 
     <section class="card">
@@ -236,6 +237,18 @@
         <div id="ritalin-entries" class="entries" aria-live="polite"></div>
       </section>
     </div>
+
+    <div class="tab-panel" data-panel="work" hidden>
+      <section class="card">
+        <div class="work-month-nav">
+          <button type="button" id="work-prev-month" class="ghost" aria-label="Previous month">‹</button>
+          <div id="work-month-label" class="label"></div>
+          <button type="button" id="work-next-month" class="ghost" aria-label="Next month">›</button>
+        </div>
+        <div class="subtitle">Tap a day to log hours or mark it as a day off. Target: 7.5 h per working day.</div>
+        <div id="work-month" aria-live="polite"></div>
+      </section>
+    </div>
   </main>
 
   <div id="toast" role="status" aria-live="polite"></div>
@@ -292,6 +305,25 @@
       <div class="actions">
         <button type="button" id="edit-ritalin-save" class="primary ritalin-primary">Save</button>
         <button type="button" id="edit-ritalin-cancel" class="ghost">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="work-dialog" aria-labelledby="work-dialog-title">
+    <h2 id="work-dialog-title">Work hours</h2>
+    <form method="dialog">
+      <div class="field">
+        <label for="work-hours-input">Hours worked</label>
+        <input type="text" id="work-hours-input" inputmode="decimal" autocomplete="off" placeholder="7.5">
+      </div>
+      <div class="actions">
+        <button type="button" id="work-save" class="primary work-primary">Save hours</button>
+      </div>
+      <div class="actions work-day-off-actions">
+        <button type="button" id="work-vacation" class="ghost">Vacation</button>
+        <button type="button" id="work-sick" class="ghost">Sick</button>
+        <button type="button" id="work-clear" class="ghost danger">Clear</button>
+        <button type="button" id="work-cancel" class="ghost">Cancel</button>
       </div>
     </form>
   </dialog>

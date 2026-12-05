@@ -34,6 +34,13 @@ interface WorkEvent {
   received_at?: string;
 }
 
+/** What the user chose for one day in the work-hours dialog. */
+type DayDecision =
+  | { kind: 'worked'; hours: number }
+  | { kind: 'vacation' }
+  | { kind: 'sick' }
+  | { kind: 'clear' };
+
 /** How the calendar treats a day, before any entry is logged. */
 type CalendarKind = 'workday' | 'weekend' | 'holiday';
 

@@ -258,9 +258,9 @@ export function reconcile(localEntries, cloudEntries, syncedIds) {
 
 /**
  * @param {string} search
- * @returns {'asthma' | 'ritalin' | null}
+ * @returns {'asthma' | 'ritalin' | 'work' | null}
  */
 export function parseTabFromSearch(search) {
   const tab = new URLSearchParams(search).get('tab');
-  return tab === 'asthma' || tab === 'ritalin' ? tab : null;
+  return tab === 'asthma' || tab === 'ritalin' || tab === 'work' ? tab : null;
 }

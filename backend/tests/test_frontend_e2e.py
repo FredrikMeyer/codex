@@ -994,6 +994,133 @@ def test_clear_local_data_removes_work_entries(page: Page, frontend_url: str, ba
     assert page.evaluate("localStorage.getItem('work-entries')") == "[]"
 
 
+# --- Work hours tab ---
+
+def _previous_month_dates() -> tuple[str, str, str]:
+    """A mid-month Wednesday (no holidays), a Saturday, and the label of the previous month."""
+    from datetime import date, timedelta
+
+    first_of_this_month = date.today().replace(day=1)
+    last_of_previous = first_of_this_month - timedelta(days=1)
+    first_of_previous = last_of_previous.replace(day=1)
+    wednesday = next(
+        first_of_previous.replace(day=d)
+        for d in range(8, 15)
+        if first_of_previous.replace(day=d).weekday() == 2
+    )
+    saturday = next(
+        first_of_previous.replace(day=d)
+        for d in range(8, 15)
+        if first_of_previous.replace(day=d).weekday() == 5
+    )
+    return wednesday.isoformat(), saturday.isoformat(), last_of_previous.strftime("%B %Y")
+
+
+def _open_work_tab_on_previous_month(page: Page, frontend_url: str) -> None:
+    page.goto(f"{frontend_url}?tab=work")
+    page.locator("#work-prev-month").click()
+
+
+def test_work_tab_logs_hours_and_survives_reload(page: Page, frontend_url: str):
+    """Hours typed with a decimal comma are saved for the day, shown in the total, and kept after reload."""
+    wednesday, _, month_label = _previous_month_dates()
+    page.goto(frontend_url)
+    page.evaluate("localStorage.clear()")
+    _open_work_tab_on_previous_month(page, frontend_url)
+    expect(page.locator("#work-month-label")).to_have_text(month_label)
+
+    page.locator(f".work-day[data-date='{wednesday}']").click()
+    page.locator("#work-hours-input").fill("7,5")
+    page.locator("#work-save").click()
+
+    expect(page.locator(f".work-day[data-date='{wednesday}']")).to_contain_text("7.5 h")
+    expect(page.locator(".work-total")).to_contain_text("7.5 h")
+
+    _open_work_tab_on_previous_month(page, frontend_url)
+    expect(page.locator(f".work-day[data-date='{wednesday}']")).to_contain_text("7.5 h")
+
+
+def test_work_tab_vacation_replaces_hours_and_clear_empties_the_day(page: Page, frontend_url: str):
+    wednesday, _, _ = _previous_month_dates()
+    page.goto(frontend_url)
+    page.evaluate("localStorage.clear()")
+    _open_work_tab_on_previous_month(page, frontend_url)
+    row = page.locator(f".work-day[data-date='{wednesday}']")
+
+    row.click()
+    page.locator("#work-hours-input").fill("6")
+    page.locator("#work-save").click()
+    expect(row).to_contain_text("6.0 h")
+
+    row.click()
+    page.locator("#work-vacation").click()
+    expect(row).to_contain_text("Vacation")
+    expect(row).not_to_contain_text("6.0 h")
+
+    row.click()
+    page.locator("#work-clear").click()
+    expect(row).not_to_contain_text("Vacation")
+    expect(row).not_to_contain_text(" h")
+
+
+def test_work_tab_rejects_invalid_hours(page: Page, frontend_url: str):
+    wednesday, _, _ = _previous_month_dates()
+    page.goto(frontend_url)
+    page.evaluate("localStorage.clear()")
+    _open_work_tab_on_previous_month(page, frontend_url)
+
+    page.locator(f".work-day[data-date='{wednesday}']").click()
+    page.locator("#work-hours-input").fill("25")
+    page.locator("#work-save").click()
+
+    expect(page.locator("#toast")).to_contain_text("between 0 and 24")
+    expect(page.locator("#work-dialog")).to_be_visible()
+
+
+def test_work_tab_cannot_mark_a_weekend_as_vacation_but_can_log_hours(page: Page, frontend_url: str):
+    _, saturday, _ = _previous_month_dates()
+    page.goto(frontend_url)
+    page.evaluate("localStorage.clear()")
+    _open_work_tab_on_previous_month(page, frontend_url)
+    row = page.locator(f".work-day[data-date='{saturday}']")
+    expect(row).to_contain_text("Weekend")
+
+    row.click()
+    expect(page.locator("#work-vacation")).to_be_disabled()
+    expect(page.locator("#work-sick")).to_be_disabled()
+    page.locator("#work-hours-input").fill("5")
+    page.locator("#work-save").click()
+
+    expect(row).to_contain_text("Weekend")
+    expect(row).to_contain_text("5.0 h")
+
+
+def test_marking_work_day_off_deletes_the_old_event_in_the_cloud(page: Page, frontend_url: str, backend_url):
+    """Replacing a synced day removes its previous event from the backend."""
+    from app.storage import load_data
+
+    wednesday, _, _ = _previous_month_dates()
+    _, data_file = backend_url
+    _connect_with_injected_token(page, frontend_url, backend_url, "WORKDEL")
+    _open_work_tab_on_previous_month(page, frontend_url)
+    row = page.locator(f".work-day[data-date='{wednesday}']")
+
+    row.click()
+    page.locator("#work-hours-input").fill("7.5")
+    page.locator("#work-save").click()
+    page.locator("#sync-to-cloud").click()
+    expect(page.locator("#toast")).to_contain_text("Synced", timeout=5000)
+
+    row.click()
+    page.locator("#work-vacation").click()
+    expect(row).to_contain_text("Vacation")
+    page.locator("#sync-to-cloud").click()
+    expect(page.locator("#toast")).to_contain_text("Synced", timeout=5000)
+
+    stored = [e["event"] for e in load_data(data_file).get("work_events", []) if e["code"] == "WORKDEL"]
+    assert [(e["date"], e["kind"], e["hours"]) for e in stored] == [(wednesday, "vacation", 0)]
+
+
 # --- Migration tests ---
 
 def test_v2_migration_converts_old_date_keyed_format(page: Page, frontend_url: str):

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseHours, calendarKind, latestEntryByDate, replaceDay, monthSummary } from '../workHours.js';
+import { parseHours, calendarKind, latestEntryByDate, replaceDay, applyDayDecision, monthSummary } from '../workHours.js';
 
 /** @returns {WorkEvent} */
 const worked = (date, hours = 7.5, extra = {}) => ({
@@ -54,6 +54,36 @@ test('replaceDay removes every entry on the date and reports their ids', () => {
   const result = replaceDay([a, b, other], replacement);
   assert.deepEqual(result.removedIds, ['a', 'b']);
   assert.deepEqual(result.entries, [other, replacement]);
+});
+
+test('applyDayDecision records worked hours as a new event for the date', () => {
+  const result = applyDayDecision([], '2026-12-01', { kind: 'worked', hours: 7.5 }, 'n1', '2026-12-01T17:00:00.000Z');
+  assert.deepEqual(result.entries, [{ id: 'n1', date: '2026-12-01', timestamp: '2026-12-01T17:00:00.000Z', kind: 'worked', hours: 7.5 }]);
+  assert.deepEqual(result.removedIds, []);
+});
+
+test('applyDayDecision replaces logged hours with vacation and drops the hours', () => {
+  const result = applyDayDecision([worked('2026-12-01', 7.5, { id: 'old' })], '2026-12-01', { kind: 'vacation' }, 'n1', '2026-12-01T17:00:00.000Z');
+  assert.deepEqual(result.entries.map((e) => [e.id, e.kind, e.hours]), [['n1', 'vacation', 0]]);
+  assert.deepEqual(result.removedIds, ['old']);
+});
+
+test('applyDayDecision marks a sick day with zero hours', () => {
+  const result = applyDayDecision([], '2026-12-01', { kind: 'sick' }, 'n1', '2026-12-01T17:00:00.000Z');
+  assert.deepEqual(result.entries.map((e) => [e.kind, e.hours]), [['sick', 0]]);
+});
+
+test('applyDayDecision clear removes every event on the date and reports their ids', () => {
+  const other = worked('2026-12-02', 7.5, { id: 'keep' });
+  const result = applyDayDecision([worked('2026-12-01', 4, { id: 'a' }), worked('2026-12-01', 3, { id: 'b' }), other], '2026-12-01', { kind: 'clear' }, 'unused', 'unused');
+  assert.deepEqual(result.entries, [other]);
+  assert.deepEqual(result.removedIds, ['a', 'b']);
+});
+
+test('monthSummary treats a cleared day as an empty workday again', () => {
+  const cleared = applyDayDecision([off('2026-12-02', 'vacation')], '2026-12-02', { kind: 'clear' }, 'x', 'x').entries;
+  const summary = monthSummary(cleared, 2026, 12, '2026-12-03');
+  assert.equal(summary.targetHours, 2 * 7.5);
 });
 
 const decemberEvents = [

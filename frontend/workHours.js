@@ -78,6 +78,34 @@ export function replaceDay(entries, event) {
 }
 
 /**
+ * Applies what the user chose for one day: log hours, mark the day off, or clear it.
+ *
+ * @param {WorkEvent[]} entries
+ * @param {string} date YYYY-MM-DD
+ * @param {DayDecision} decision
+ * @param {string} id id for the new event (unused when clearing)
+ * @param {string} timestamp ISO timestamp for the new event (unused when clearing)
+ * @returns {{ entries: WorkEvent[], removedIds: string[] }}
+ */
+export function applyDayDecision(entries, date, decision, id, timestamp) {
+  if (decision.kind === 'clear') {
+    const { kept, removedIds } = removeEntriesOnDate(entries, date);
+    return { entries: kept, removedIds };
+  }
+  const hours = decision.kind === 'worked' ? decision.hours : 0;
+  return replaceDay(entries, { id, date, timestamp, kind: decision.kind, hours });
+}
+
+/**
+ * @param {number} hours
+ * @returns {string} at least one and at most two decimals, e.g. 7.0, 7.5, 3.75
+ */
+export function formatHours(hours) {
+  const text = String(roundToTwoDecimals(hours));
+  return text.includes('.') ? text : `${text}.0`;
+}
+
+/**
  * @param {DayRow} day
  * @param {string} today YYYY-MM-DD
  * @returns {boolean} whether the day adds to the month's target hours

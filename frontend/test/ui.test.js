@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildWeeklySummaryHtml } from '../ui.js';
+import { buildWeeklySummaryHtml, buildWorkMonthHtml } from '../ui.js';
+import { monthSummary } from '../workHours.js';
 
 test('buildWeeklySummaryHtml shows no-use message when both weeks are zero', () => {
   const html = buildWeeklySummaryHtml({ thisWeek: 0, lastWeek: 0, delta: 0 });
@@ -34,4 +35,70 @@ test('buildWeeklySummaryHtml shows same class and neutral text when delta is zer
   const html = buildWeeklySummaryHtml({ thisWeek: 2, lastWeek: 2, delta: 0 });
   assert.ok(html.includes('class="weekly-delta same"'));
   assert.ok(html.includes('same as last week'));
+});
+
+/** @returns {WorkEvent} */
+const workEvent = (date, kind, hours) => ({ id: `id-${date}`, date, timestamp: `${date}T17:00:00.000Z`, kind, hours });
+const rowFor = (html, date) => html.split('<button').find((chunk) => chunk.includes(`data-date="${date}"`)) ?? '';
+
+test('buildWorkMonthHtml renders one tappable row per day with logged hours', () => {
+  const html = buildWorkMonthHtml(monthSummary([workEvent('2026-12-01', 'worked', 7.5)], 2026, 12, '2026-12-02'));
+  assert.equal(html.split('data-date=').length - 1, 31);
+  assert.ok(rowFor(html, '2026-12-01').includes('7.5 h'));
+});
+
+test('buildWorkMonthHtml names the holiday on a public holiday row', () => {
+  const html = buildWorkMonthHtml(monthSummary([], 2026, 12, '2026-12-02'));
+  assert.ok(rowFor(html, '2026-12-25').includes('Holiday: Christmas Day'));
+});
+
+test('buildWorkMonthHtml labels vacation and sick days', () => {
+  const html = buildWorkMonthHtml(monthSummary([workEvent('2026-12-01', 'vacation', 0), workEvent('2026-12-02', 'sick', 0)], 2026, 12, '2026-12-03'));
+  assert.ok(rowFor(html, '2026-12-01').includes('Vacation'));
+  assert.ok(rowFor(html, '2026-12-02').includes('Sick'));
+});
+
+test('buildWorkMonthHtml shows both the weekend label and hours logged on a Saturday', () => {
+  const html = buildWorkMonthHtml(monthSummary([workEvent('2026-12-05', 'worked', 5)], 2026, 12, '2026-12-07'));
+  const row = rowFor(html, '2026-12-05');
+  assert.ok(row.includes('Weekend'));
+  assert.ok(row.includes('5.0 h'));
+});
+
+test('buildWorkMonthHtml leaves an empty workday without hours or label', () => {
+  const html = buildWorkMonthHtml(monthSummary([], 2026, 12, '2026-12-02'));
+  const row = rowFor(html, '2026-12-03');
+  assert.ok(!row.includes(' h<'));
+  assert.ok(!row.includes('Weekend'));
+});
+
+test('buildWorkMonthHtml shows a positive balance with a plus sign', () => {
+  const events = [workEvent('2026-12-01', 'worked', 10)];
+  const html = buildWorkMonthHtml(monthSummary(events, 2026, 12, '2026-12-02'));
+  assert.ok(html.includes('class="work-balance positive"'));
+  assert.ok(html.includes('+2.5 h'));
+});
+
+test('buildWorkMonthHtml shows a negative balance with a minus sign', () => {
+  const events = [workEvent('2026-12-01', 'worked', 6.5)];
+  const html = buildWorkMonthHtml(monthSummary(events, 2026, 12, '2026-12-02'));
+  assert.ok(html.includes('class="work-balance negative"'));
+  assert.ok(html.includes('−1.0 h'));
+});
+
+test('buildWorkMonthHtml shows an even balance as zero', () => {
+  const html = buildWorkMonthHtml(monthSummary([workEvent('2026-12-01', 'worked', 7.5)], 2026, 12, '2026-12-02'));
+  assert.ok(html.includes('class="work-balance even"'));
+  assert.ok(html.includes('0.0 h'));
+});
+
+test('buildWorkMonthHtml omits the balance for a month that has not started', () => {
+  const html = buildWorkMonthHtml(monthSummary([], 2027, 1, '2026-12-10'));
+  assert.ok(!html.includes('work-balance'));
+});
+
+test('buildWorkMonthHtml shows total and target hours with two-decimal precision when needed', () => {
+  const html = buildWorkMonthHtml(monthSummary([workEvent('2026-12-01', 'worked', 3.75)], 2026, 12, '2026-12-02'));
+  assert.ok(html.includes('3.75 h'));
+  assert.ok(html.includes('7.5 h target'));
 });
