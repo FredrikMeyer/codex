@@ -456,6 +456,13 @@ def test_passkey_register_and_sign_in_in_browser(page: Page, frontend_url: str, 
         page.once("dialog", lambda dialog: dialog.accept("Laptop"))
         page.get_by_role("button", name="Rename Phone").click()
         expect(page.locator("#passkey-list")).to_contain_text("Laptop")
+        page.get_by_text("Recovery codes", exact=True).click()
+        page.locator("#recovery-generate").click()
+        expect(page.locator("#recovery-codes")).not_to_be_empty()
+        assert len(page.locator("#recovery-codes").inner_text().splitlines()) == 10
+        page.locator("#recovery-confirm").click()
+        expect(page.locator("#recovery-pending")).to_be_hidden()
+        assert page.locator("#recovery-codes").inner_text() == ""
         page.once("dialog", lambda dialog: dialog.accept())
         page.locator("#disconnect-sync").click()
         expect(page.locator("#sync-status-text")).to_have_text("Not configured")

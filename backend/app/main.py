@@ -392,7 +392,44 @@ def create_app(
         token = code_repository.generate_token(stored["code"])
         if token is None:
             return jsonify({"error": "Invalid passkey authentication"}), 401
+        sqlite.record_recovery_verification(stored["code"], token)
         return jsonify({"token": token})
+
+    @app.post("/recovery-codes/batches")
+    @limiter.limit("10 per minute")
+    @require_auth()
+    def create_recovery_codes() -> Any:
+        if sqlite is None:
+            return jsonify({"error": "Recovery codes require SQLite storage"}), 503
+        code = code_repository.get_code_for_token(request.headers["Authorization"].split()[1])
+        if code is None:
+            return jsonify({"error": "Invalid token"}), 401
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict) or not isinstance(payload.get("verification_token"), str):
+            return jsonify({"error": "Passkey verification required"}), 400
+        batch = sqlite.create_recovery_batch(code, payload["verification_token"])
+        if batch is None:
+            return jsonify({"error": "Fresh passkey verification required"}), 403
+        batch_id, codes = batch
+        response = jsonify({"batch_id": batch_id, "codes": codes})
+        response.headers["Cache-Control"] = "no-store"
+        return response, 201
+
+    @app.post("/recovery-codes/activate")
+    @limiter.limit("10 per minute")
+    @require_auth()
+    def activate_recovery_codes() -> Any:
+        if sqlite is None:
+            return jsonify({"error": "Recovery codes require SQLite storage"}), 503
+        code = code_repository.get_code_for_token(request.headers["Authorization"].split()[1])
+        if code is None:
+            return jsonify({"error": "Invalid token"}), 401
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict) or not isinstance(payload.get("batch_id"), str):
+            return jsonify({"error": "Batch ID required"}), 400
+        if not sqlite.activate_recovery_batch(code, payload["batch_id"]):
+            return jsonify({"error": "Invalid or expired batch"}), 400
+        return jsonify({"status": "active"})
 
     @app.post("/generate-code")
     @limiter.limit("5 per hour")

@@ -69,3 +69,52 @@ def test_passkey_login_issues_new_token_and_rejects_replay(tmp_path: Path) -> No
         options = client.post("/passkeys/login/options").get_json()
         payload = {"challenge_id": options["challenge_id"], "credential": assertion(options["options"], key, handle, counter=2)}
         assert client.post("/passkeys/login/verify", json=payload).status_code == 200
+
+
+def test_recovery_enrollment_requires_fresh_account_passkey_and_preserves_active_set(tmp_path: Path) -> None:
+    db = tmp_path / "data.db"
+    app = create_app(tmp_path / "data.json", db)
+    key = ec.generate_private_key(ec.SECP256R1())
+    public = key.public_key().public_numbers()
+    cose = cbor2.dumps({1: 2, 3: -7, -1: 1, -2: public.x.to_bytes(32, "big"), -3: public.y.to_bytes(32, "big")})
+    with app.test_client() as client:
+        code = client.post("/generate-code").get_json()["code"]
+        other = client.post("/generate-code").get_json()["code"]
+        token = client.post("/generate-token", json={"code": code}).get_json()["token"]
+        other_token = client.post("/generate-token", json={"code": other}).get_json()["token"]
+        headers = {"Authorization": f"Bearer {token}"}
+        other_headers = {"Authorization": f"Bearer {other_token}"}
+        storage = SqliteStorage(db)
+        handle = storage.get_or_create_passkey_user_handle(code)
+        storage.add_passkey_credential(PasskeyCredential(credential_id=b"credential", code=code, public_key=cose, sign_count=0, created_at="2026-01-01"))
+        storage.close()
+
+        def verify(counter: int) -> str:
+            options = client.post("/passkeys/login/options").get_json()
+            result = client.post("/passkeys/login/verify", json={"challenge_id": options["challenge_id"], "credential": assertion(options["options"], key, handle, counter=counter)})
+            assert result.status_code == 200
+            return result.get_json()["token"]
+
+        assert client.post("/recovery-codes/batches", headers=headers, json={"verification_token": token}).status_code == 403
+        proof = verify(1)
+        assert client.post("/recovery-codes/batches", headers=other_headers, json={"verification_token": proof}).status_code == 403
+        response = client.post("/recovery-codes/batches", headers=headers, json={"verification_token": proof})
+        assert response.status_code == 201 and response.headers["Cache-Control"] == "no-store"
+        batch = response.get_json()
+        assert len(batch["codes"]) == len(set(batch["codes"])) == 10
+        assert client.post("/recovery-codes/batches", headers=headers, json={"verification_token": proof}).status_code == 403
+        assert client.post("/recovery-codes/activate", headers=other_headers, json={"batch_id": batch["batch_id"]}).status_code == 400
+        assert client.post("/recovery-codes/activate", headers=headers, json={"batch_id": batch["batch_id"]}).status_code == 200
+        next_batch = client.post("/recovery-codes/batches", headers=headers, json={"verification_token": verify(2)}).get_json()
+        with sqlite3.connect(db) as conn:
+            assert conn.execute("SELECT state FROM recovery_batches_v1 WHERE batch_id = ?", (batch["batch_id"],)).fetchone() == ("active",)
+            assert all(conn.execute("SELECT 1 FROM recovery_codes_v1 WHERE digest = ?", (value,)).fetchone() is None for value in batch["codes"])
+            conn.execute("UPDATE recovery_batches_v1 SET expires_at = 0 WHERE batch_id = ?", (next_batch["batch_id"],))
+        assert client.post("/recovery-codes/activate", headers=headers, json={"batch_id": next_batch["batch_id"]}).status_code == 400
+        with sqlite3.connect(db) as conn:
+            assert conn.execute("SELECT state FROM recovery_batches_v1 WHERE batch_id = ?", (batch["batch_id"],)).fetchone() == ("active",)
+        replacement = client.post("/recovery-codes/batches", headers=headers, json={"verification_token": verify(3)}).get_json()
+        assert client.post("/recovery-codes/activate", headers=headers, json={"batch_id": replacement["batch_id"]}).status_code == 200
+        with sqlite3.connect(db) as conn:
+            assert conn.execute("SELECT COUNT(*) FROM recovery_codes_v1 WHERE batch_id = ?", (batch["batch_id"],)).fetchone() == (0,)
+            assert conn.execute("SELECT state FROM recovery_batches_v1 WHERE batch_id = ?", (replacement["batch_id"],)).fetchone() == ("active",)

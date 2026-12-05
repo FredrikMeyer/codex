@@ -152,6 +152,17 @@ class SqliteStorage:
 
                 CREATE INDEX IF NOT EXISTS idx_passkey_challenges_expiry ON passkey_challenges(expires_at);
 
+                CREATE TABLE IF NOT EXISTS recovery_batches_v1 (
+                    batch_id TEXT PRIMARY KEY, code TEXT NOT NULL, state TEXT NOT NULL,
+                    expires_at INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS recovery_codes_v1 (
+                    digest TEXT PRIMARY KEY, batch_id TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS recovery_verifications_v1 (
+                    token_hash TEXT PRIMARY KEY, code TEXT NOT NULL, expires_at INTEGER NOT NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS asthma_events (
                     id          TEXT PRIMARY KEY,
                     code        TEXT NOT NULL,
@@ -316,6 +327,45 @@ class SqliteStorage:
                 (label, code, credential_id),
             )
             return cursor.rowcount == 1
+
+    def record_recovery_verification(self, code: str, token: str) -> None:
+        """Record a short-lived proof from a successful passkey login."""
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        with self._lock, self._conn:
+            self._conn.execute("DELETE FROM recovery_verifications_v1 WHERE expires_at <= ?", (int(time.time()),))
+            self._conn.execute("INSERT INTO recovery_verifications_v1 VALUES (?, ?, ?)", (digest, code, int(time.time()) + 300))
+
+    def create_recovery_batch(self, code: str, verification_token: str) -> tuple[str, list[str]] | None:
+        """Consume fresh passkey proof and create a pending batch atomically."""
+        now = int(time.time())
+        token_hash = hashlib.sha256(verification_token.encode()).hexdigest()
+        batch_id = secrets.token_urlsafe(32)
+        codes = [secrets.token_hex(16) for _ in range(10)]
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            proof = self._conn.execute(
+                "DELETE FROM recovery_verifications_v1 WHERE token_hash = ? AND code = ? AND expires_at > ? RETURNING code",
+                (token_hash, code, now),
+            ).fetchone()
+            if not proof:
+                return None
+            self._conn.execute("DELETE FROM recovery_codes_v1 WHERE batch_id IN (SELECT batch_id FROM recovery_batches_v1 WHERE state = 'pending' AND (expires_at <= ? OR code = ?))", (now, code))
+            self._conn.execute("DELETE FROM recovery_batches_v1 WHERE state = 'pending' AND (expires_at <= ? OR code = ?)", (now, code))
+            self._conn.execute("INSERT INTO recovery_batches_v1 VALUES (?, ?, 'pending', ?)", (batch_id, code, now + 1800))
+            self._conn.executemany("INSERT INTO recovery_codes_v1 VALUES (?, ?)", [(hashlib.sha256(value.encode()).hexdigest(), batch_id) for value in codes])
+        return batch_id, codes
+
+    def activate_recovery_batch(self, code: str, batch_id: str) -> bool:
+        """Replace the active set only if the pending set is valid and unexpired."""
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            row = self._conn.execute("SELECT 1 FROM recovery_batches_v1 WHERE batch_id = ? AND code = ? AND state = 'pending' AND expires_at > ?", (batch_id, code, int(time.time()))).fetchone()
+            if row is None:
+                return False
+            self._conn.execute("DELETE FROM recovery_codes_v1 WHERE batch_id IN (SELECT batch_id FROM recovery_batches_v1 WHERE code = ? AND state = 'active')", (code,))
+            self._conn.execute("DELETE FROM recovery_batches_v1 WHERE code = ? AND state = 'active'", (code,))
+            self._conn.execute("UPDATE recovery_batches_v1 SET state = 'active' WHERE batch_id = ?", (batch_id,))
+            return True
 
     def upsert_code(self, entry: CodeEntry) -> None:
         """Insert or replace a code entry."""

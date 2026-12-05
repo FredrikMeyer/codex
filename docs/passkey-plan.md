@@ -1,6 +1,6 @@
 # Passkey rollout plan
 
-Goal: let users connect devices using passkeys while keeping existing sessions and offline logging working. Assume recovery codes as a fallback until a recovery method is chosen.
+Goal: let users connect devices using passkeys while keeping existing sessions and offline logging working. Single-use recovery codes are the chosen fallback; redemption is still to be implemented.
 
 See [passkey management and recovery](passkey-management-recovery-plan.md) for the proposed user flows and implementation order.
 

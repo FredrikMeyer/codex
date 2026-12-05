@@ -2,7 +2,7 @@ import { reconcile, unsyncedEntries } from './tracker.js';
 import { saveEntries, saveRitalinEntries, getToken, setToken, clearToken, hasToken, loadAsthmaSyncedIds, saveAsthmaSyncedIds, loadRitalinSyncedIds, saveRitalinSyncedIds } from './storage.js';
 import { apiGenerateCode, apiGenerateToken, apiFetchCode, apiUploadEvents, apiDownloadEvents, apiUploadRitalinEvents, apiDownloadRitalinEvents, apiDeleteEvents, apiDeleteRitalinEvents } from './api.js';
 import { toast, updateSyncStatus as renderSyncStatus } from './ui.js';
-import { listPasskeys, passkeysSupported, registerPasskey, renamePasskey, signInWithPasskey } from './passkeys.js';
+import { activateRecoveryCodes, createRecoveryCodes, listPasskeys, passkeysSupported, registerPasskey, renamePasskey, signInWithPasskey } from './passkeys.js';
 
 // DOM elements
 const syncStatusText = document.getElementById('sync-status-text');
@@ -24,6 +24,12 @@ const passkeyDetails = /** @type {HTMLDetailsElement} */ (document.getElementByI
 const passkeyList = /** @type {HTMLElement} */ (document.getElementById('passkey-list'));
 const passkeyListStatus = /** @type {HTMLElement} */ (document.getElementById('passkey-list-status'));
 const passkeyLabel = /** @type {HTMLInputElement} */ (document.getElementById('passkey-label'));
+const recoveryGenerate = /** @type {HTMLButtonElement} */ (document.getElementById('recovery-generate'));
+const recoveryPending = /** @type {HTMLElement} */ (document.getElementById('recovery-pending'));
+const recoveryCodes = /** @type {HTMLElement} */ (document.getElementById('recovery-codes'));
+const recoveryConfirm = /** @type {HTMLButtonElement} */ (document.getElementById('recovery-confirm'));
+const recoveryCopy = /** @type {HTMLButtonElement} */ (document.getElementById('recovery-copy'));
+const recoveryCancel = /** @type {HTMLButtonElement} */ (document.getElementById('recovery-cancel'));
 const syncFromCloudBtn = /** @type {HTMLButtonElement} */ (document.getElementById('sync-from-cloud'));
 const syncToCloudBtn = /** @type {HTMLButtonElement} */ (document.getElementById('sync-to-cloud'));
 const syncCollapses = /** @type {NodeListOf<HTMLDetailsElement>} */ (document.querySelectorAll('.sync-collapse'));
@@ -49,9 +55,18 @@ let _onRitalinSynced;
 /** @type {(() => void) | undefined} */
 let _onLocalDataCleared;
 let passkeyListRequest = 0;
+/** @type {{token: string, batchId: string} | null} */
+let pendingRecovery = null;
+
+function clearRecovery() {
+  pendingRecovery = null;
+  recoveryCodes.textContent = '';
+  recoveryPending.hidden = true;
+}
 
 /** @returns {void} */
 function updateSyncStatus() {
+  if (pendingRecovery && pendingRecovery.token !== getToken()) clearRecovery();
   passkeyListRequest++;
   passkeyList.replaceChildren();
   passkeyListStatus.textContent = '';
@@ -430,6 +445,45 @@ export function initSyncService({ getEntries, setEntries, getRitalinEntries, set
   showCodeBtn.addEventListener('click', showCode);
   passkeyDetails.addEventListener('toggle', () => { if (passkeyDetails.open) void refreshPasskeys(); });
   const supported = passkeysSupported();
+  recoveryGenerate.disabled = !supported;
+  recoveryGenerate.addEventListener('click', async () => {
+    const token = getToken();
+    if (!token) return;
+    recoveryGenerate.disabled = true;
+    try {
+      const verificationToken = await signInWithPasskey();
+      if (getToken() !== token) return;
+      const batch = await createRecoveryCodes(token, verificationToken);
+      if (getToken() !== token) return;
+      pendingRecovery = { token, batchId: batch.batch_id };
+      recoveryCodes.textContent = batch.codes.join('\n');
+      recoveryPending.hidden = false;
+    } catch (error) {
+      toast('Could not create recovery codes. Verify your passkey and try again.');
+      console.error('Recovery code creation failed:', error);
+    } finally {
+      recoveryGenerate.disabled = false;
+    }
+  });
+  recoveryCopy.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(recoveryCodes.textContent || ''); toast('Recovery codes copied.'); }
+    catch { toast('Could not copy. Select and copy the codes instead.'); }
+  });
+  recoveryCancel.addEventListener('click', clearRecovery);
+  recoveryConfirm.addEventListener('click', async () => {
+    const pending = pendingRecovery;
+    if (!pending || getToken() !== pending.token) return;
+    recoveryConfirm.disabled = true;
+    try {
+      await activateRecoveryCodes(pending.token, pending.batchId);
+      if (pendingRecovery !== pending) return;
+      clearRecovery();
+      toast('Recovery codes saved. Recovery sign-in is not available yet.');
+    } catch (error) {
+      toast('Could not confirm recovery codes. Try again before they expire.');
+      console.error('Recovery code activation failed:', error);
+    } finally { recoveryConfirm.disabled = false; }
+  });
   passkeyRegisterBtn.disabled = !supported;
   passkeySignInBtn.disabled = !supported;
   if (!supported) {

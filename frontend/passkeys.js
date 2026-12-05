@@ -57,6 +57,16 @@ export async function renamePasskey(token, id, label) {
   await post('/passkeys/label', { id, label }, token);
 }
 
+/** @param {string} token @param {string} verificationToken @returns {Promise<{batch_id: string, codes: string[]}>} */
+export async function createRecoveryCodes(token, verificationToken) {
+  return post('/recovery-codes/batches', { verification_token: verificationToken }, token);
+}
+
+/** @param {string} token @param {string} batchId @returns {Promise<void>} */
+export async function activateRecoveryCodes(token, batchId) {
+  await post('/recovery-codes/activate', { batch_id: batchId }, token);
+}
+
 /** @returns {Promise<string>} */
 export async function signInWithPasskey() {
   const { challenge_id, options } = await post('/passkeys/login/options', {}, null);

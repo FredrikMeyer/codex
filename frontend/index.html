@@ -102,6 +102,19 @@
             <input id="passkey-label" type="text" maxlength="80" placeholder="Passkey">
             <button id="passkey-register" class="ghost" type="button">Add passkey</button>
           </details>
+          <details>
+            <summary>Recovery codes</summary>
+            <p class="hint">Save these codes somewhere safe. Anyone with a code can use it to access your account. Each code will work once. You need a passkey to create or replace codes.</p>
+            <p class="hint">Recovery-code sign-in is not available yet. Keep your existing sign-in methods.</p>
+            <button id="recovery-generate" class="ghost" type="button">Create recovery codes</button>
+            <div id="recovery-pending" hidden>
+              <p>Save these codes now. They will not be shown again. Your previous codes stay active until you confirm.</p>
+              <pre id="recovery-codes"></pre>
+              <button id="recovery-copy" class="ghost" type="button">Copy codes</button>
+              <button id="recovery-confirm" class="primary" type="button">I saved these codes</button>
+              <button id="recovery-cancel" class="ghost" type="button">Cancel</button>
+            </div>
+          </details>
           <div class="button-group sync-extras-buttons">
             <button id="show-code" class="ghost">Show My Code</button>
             <button id="disconnect-sync" class="ghost">Disconnect</button>
