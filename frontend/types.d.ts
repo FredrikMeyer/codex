@@ -21,6 +21,19 @@ interface RitalinEvent {
   received_at?: string;
 }
 
+/** What a day's work-hours event records. */
+type WorkKind = 'worked' | 'vacation' | 'sick';
+
+/** One day's work-hours entry: hours worked, or a whole day off. */
+interface WorkEvent {
+  id: string;
+  date: string;
+  timestamp: string;
+  kind: WorkKind;
+  hours: number;
+  received_at?: string;
+}
+
 /** Aggregated asthma doses for one calendar day. */
 interface DailyAsthmaAggregation {
   date: string;
