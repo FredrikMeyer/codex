@@ -1,0 +1,123 @@
+import { norwegianHolidays } from './holidays.js';
+import { removeEntriesOnDate } from './tracker.js';
+
+export const WORK_TARGET_HOURS = 7.5;
+const MAX_HOURS_PER_DAY = 24;
+
+/**
+ * @param {number} value
+ * @returns {number}
+ */
+function roundToTwoDecimals(value) {
+  return Math.round(value * 100) / 100;
+}
+
+/**
+ * @param {number} value
+ * @returns {string}
+ */
+function twoDigits(value) {
+  return String(value).padStart(2, '0');
+}
+
+/**
+ * @param {string} date YYYY-MM-DD
+ * @returns {number} 0 (Sunday) to 6 (Saturday), independent of the local timezone
+ */
+function weekdayOf(date) {
+  const [year, month, day] = date.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+}
+
+/**
+ * Parses a typed hours value; accepts a decimal comma.
+ *
+ * @param {string} text
+ * @returns {number | null} hours rounded to two decimals, or null when not above 0 and at most 24
+ */
+export function parseHours(text) {
+  const normalised = text.trim().replace(',', '.');
+  if (!/^\d+(\.\d+)?$/.test(normalised)) return null;
+  const hours = roundToTwoDecimals(Number(normalised));
+  return hours > 0 && hours <= MAX_HOURS_PER_DAY ? hours : null;
+}
+
+/**
+ * @param {string} date YYYY-MM-DD
+ * @param {Map<string, string>} [holidays] holidays for the date's year
+ * @returns {CalendarKind}
+ */
+export function calendarKind(date, holidays = norwegianHolidays(Number(date.slice(0, 4)))) {
+  if (holidays.has(date)) return 'holiday';
+  const weekday = weekdayOf(date);
+  return weekday === 0 || weekday === 6 ? 'weekend' : 'workday';
+}
+
+/**
+ * @param {WorkEvent[]} events
+ * @returns {Map<string, WorkEvent>} the event with the latest timestamp for each date
+ */
+export function latestEntryByDate(events) {
+  /** @type {Map<string, WorkEvent>} */
+  const latest = new Map();
+  for (const event of events) {
+    const current = latest.get(event.date);
+    if (!current || event.timestamp > current.timestamp) latest.set(event.date, event);
+  }
+  return latest;
+}
+
+/**
+ * @param {WorkEvent[]} entries
+ * @param {WorkEvent} event
+ * @returns {{ entries: WorkEvent[], removedIds: string[] }}
+ */
+export function replaceDay(entries, event) {
+  const { kept, removedIds } = removeEntriesOnDate(entries, event.date);
+  return { entries: [...kept, event], removedIds };
+}
+
+/**
+ * @param {DayRow} day
+ * @param {string} today YYYY-MM-DD
+ * @returns {boolean} whether the day adds to the month's target hours
+ */
+function countsTowardsTarget(day, today) {
+  if (day.calendar !== 'workday') return false;
+  if (day.entry?.kind === 'vacation' || day.entry?.kind === 'sick') return false;
+  if (day.date < today) return true;
+  return day.date === today && day.entry?.kind === 'worked';
+}
+
+/**
+ * @param {WorkEvent[]} events
+ * @param {number} year
+ * @param {number} month 1 to 12
+ * @param {string} today YYYY-MM-DD
+ * @returns {MonthSummary}
+ */
+export function monthSummary(events, year, month, today) {
+  const holidays = norwegianHolidays(year);
+  const entries = latestEntryByDate(events);
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  /** @type {DayRow[]} */
+  const days = Array.from({ length: daysInMonth }, (_, index) => {
+    const date = `${year}-${twoDigits(month)}-${twoDigits(index + 1)}`;
+    return {
+      date,
+      weekday: weekdayOf(date),
+      calendar: calendarKind(date, holidays),
+      holidayName: holidays.get(date) ?? null,
+      entry: entries.get(date) ?? null
+    };
+  });
+  const totalHours = roundToTwoDecimals(days.reduce((sum, day) => sum + (day.entry?.hours ?? 0), 0));
+  const targetHours = days.filter((day) => countsTowardsTarget(day, today)).length * WORK_TARGET_HOURS;
+  const monthHasStarted = days[0].date <= today;
+  return {
+    days,
+    totalHours,
+    targetHours,
+    balance: monthHasStarted ? roundToTwoDecimals(totalHours - targetHours) : null
+  };
+}

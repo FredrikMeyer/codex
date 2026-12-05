@@ -34,6 +34,26 @@ interface WorkEvent {
   received_at?: string;
 }
 
+/** How the calendar treats a day, before any entry is logged. */
+type CalendarKind = 'workday' | 'weekend' | 'holiday';
+
+/** One day of a month view. */
+interface DayRow {
+  date: string;
+  weekday: number;
+  calendar: CalendarKind;
+  holidayName: string | null;
+  entry: WorkEvent | null;
+}
+
+/** A month of work hours with its running balance against the target. */
+interface MonthSummary {
+  days: DayRow[];
+  totalHours: number;
+  targetHours: number;
+  balance: number | null;
+}
+
 /** Aggregated asthma doses for one calendar day. */
 interface DailyAsthmaAggregation {
   date: string;
