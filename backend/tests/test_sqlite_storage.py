@@ -168,13 +168,13 @@ def test_passkey_credentials_persist_and_are_scoped_to_account(tmp_path: Path) -
 
     storage = SqliteStorage(db)
     try:
-        assert storage.list_passkey_credentials("ABC123") == [first, second]
-        assert storage.list_passkey_credentials("OTHER1") == [other]
-        assert storage.get_passkey_credential(b"id-1") == first
+        assert storage.list_passkey_credentials("ABC123") == [{**first, "label": "Passkey"}, {**second, "label": "Passkey"}]
+        assert storage.list_passkey_credentials("OTHER1") == [{**other, "label": "Passkey"}]
+        assert storage.get_passkey_credential(b"id-1") == {**first, "label": "Passkey"}
         assert storage.get_passkey_credential(b"unknown") is None
         with pytest.raises(sqlite3.IntegrityError):
             storage.add_passkey_credential({**first, "code": "OTHER1"})
-        assert storage.get_passkey_credential(b"id-1") == first
+        assert storage.get_passkey_credential(b"id-1") == {**first, "label": "Passkey"}
         with pytest.raises(ValueError, match="no passkey user handle"):
             storage.add_passkey_credential({**first, "credential_id": b"new", "code": "UNKNOWN"})
     finally:
@@ -190,7 +190,7 @@ def test_passkey_metadata_and_counter_updates(storage: SqliteStorage) -> None:
         transports=["internal", "hybrid"],
     )
     storage.add_passkey_credential(credential)
-    assert storage.get_passkey_credential(b"id") == credential
+    assert storage.get_passkey_credential(b"id") == {**credential, "label": "Passkey"}
     assert storage.update_passkey_after_authentication(b"id", 3, 4, True)
     assert not storage.update_passkey_after_authentication(b"id", 3, 5, False)
     updated = storage.get_passkey_credential(b"id")
@@ -208,7 +208,7 @@ def test_passkey_upgrade_preserves_existing_credential(tmp_path: Path) -> None:
     try:
         assert storage.get_passkey_credential(b"id") == {
             "credential_id": b"id", "code": "ABC123", "public_key": b"key",
-            "sign_count": 0, "created_at": "2026-01-01",
+            "sign_count": 0, "created_at": "2026-01-01", "label": "Passkey",
         }
         assert storage.update_passkey_after_authentication(b"id", 0, 0, False)
     finally:
