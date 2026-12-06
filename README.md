@@ -67,6 +67,17 @@ uv run flask --app app.main run --debug
 
 ### Production Deployment
 
+For debugging the production server (using the `droplet` SSH host):
+
+```bash
+./fetch-app-logs.sh --lines 200   # add --follow to stream
+./fetch-db.sh                     # or pass a destination file
+```
+
+The database download is a consistent SQLite snapshot, including committed WAL
+data. It contains private application data; the default filename is gitignored
+and the file is readable only by your user.
+
 **Automated deployment with Docker and GitHub Container Registry:**
 
 1. **Push code to GitHub** → Image builds automatically

@@ -9,3 +9,4 @@ garmindb.log
 .DS_Store
 .claude/
 .lsp/
+codex-*.db
