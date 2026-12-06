@@ -193,6 +193,7 @@ class SqliteStorage:
                 CREATE TABLE IF NOT EXISTS recovery_verified_v1 (batch_id TEXT PRIMARY KEY);
                 CREATE TABLE IF NOT EXISTS session_ids_v1 (token_hash TEXT PRIMARY KEY, session_id TEXT NOT NULL UNIQUE);
                 CREATE TABLE IF NOT EXISTS revoked_tokens_v1 (token_hash TEXT PRIMARY KEY);
+                CREATE TABLE IF NOT EXISTS code_signin_disabled_v1 (code TEXT PRIMARY KEY);
 
                 CREATE TABLE IF NOT EXISTS asthma_events (
                     id          TEXT PRIMARY KEY,
@@ -486,6 +487,33 @@ class SqliteStorage:
             self._conn.execute("DELETE FROM session_ids_v1 WHERE token_hash = ?", (row["token_hash"],))
             self._conn.execute("DELETE FROM recovery_verifications_v1 WHERE token_hash = ?", (row["token_hash"],))
             return "ok"
+
+    def code_signin_enabled(self, code: str) -> bool:
+        with self._lock:
+            return self._conn.execute("SELECT 1 FROM code_signin_disabled_v1 WHERE code = ?", (code,)).fetchone() is None
+
+    def disable_code_signin(self, code: str, verification_token: str) -> str:
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            if not self._consume_management_proof(code, verification_token):
+                return "proof"
+            passkey = self._conn.execute("SELECT 1 FROM passkey_credentials WHERE code = ?", (code,)).fetchone()
+            recovery = self._conn.execute("SELECT 1 FROM recovery_batches_v1 b JOIN recovery_verified_v1 v ON b.batch_id = v.batch_id JOIN recovery_codes_v1 c ON c.batch_id = b.batch_id WHERE b.code = ? AND b.state = 'active' LIMIT 1", (code,)).fetchone()
+            if not passkey or not recovery:
+                return "alternatives"
+            self._conn.execute("INSERT OR IGNORE INTO code_signin_disabled_v1 VALUES (?)", (code,))
+            return "ok"
+
+    def exchange_code_for_token(self, code: str) -> str | None:
+        """Check account policy and issue a legacy-code token atomically."""
+        token = secrets.token_hex(32)
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            if not self._conn.execute("SELECT 1 FROM codes WHERE code = ? AND NOT EXISTS (SELECT 1 FROM code_signin_disabled_v1 WHERE code = ?)", (code, code)).fetchone():
+                return None
+            self._conn.execute("INSERT INTO auth_tokens (token_hash, code, created_at) VALUES (?, ?, ?)", (digest, code, datetime.now(UTC).isoformat()))
+            return token
 
     def upsert_code(self, entry: CodeEntry) -> None:
         """Insert or replace a code entry."""

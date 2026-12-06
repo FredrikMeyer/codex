@@ -78,6 +78,20 @@ export async function revokeSession(token, id, verificationToken) {
   await post('/sessions/revoke', { id, verification_token: verificationToken }, token);
 }
 
+/** @param {string} token @returns {Promise<boolean>} */
+export async function codeSignInEnabled(token) {
+  const response = await fetch(`${backendUrl}/code-signin`, { headers: { Authorization: `Bearer ${token}` } });
+  if (!response.ok) throw new Error('Could not load sign-in settings.');
+  return (await response.json()).enabled;
+}
+
+/** @param {string} token @param {string} verificationToken @returns {Promise<void>} */
+export async function disableCodeSignIn(token, verificationToken) {
+  const response = await fetch(`${backendUrl}/code-signin/disable`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ verification_token: verificationToken }) });
+  if (response.status === 409) throw new Error('First test a recovery code from your current set, leaving at least one unused.');
+  if (!response.ok) throw new Error('Could not disable code sign-in.');
+}
+
 /** @param {string} token @param {string} verificationToken @returns {Promise<{batch_id: string, codes: string[]}>} */
 export async function createRecoveryCodes(token, verificationToken) {
   return post('/recovery-codes/batches', { verification_token: verificationToken }, token);

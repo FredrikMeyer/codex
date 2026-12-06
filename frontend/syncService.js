@@ -2,7 +2,7 @@ import { reconcile, unsyncedEntries } from './tracker.js';
 import { saveEntries, saveRitalinEntries, saveWorkEntries, getToken, setToken, clearToken, hasToken, loadAsthmaSyncedIds, saveAsthmaSyncedIds, loadRitalinSyncedIds, saveRitalinSyncedIds, loadWorkSyncedIds, saveWorkSyncedIds } from './storage.js';
 import { apiGenerateCode, apiGenerateToken, apiFetchCode, apiUploadEvents, apiDownloadEvents, apiUploadRitalinEvents, apiDownloadRitalinEvents, apiDeleteEvents, apiDeleteRitalinEvents, apiUploadWorkEvents, apiDownloadWorkEvents, apiDeleteWorkEvents } from './api.js';
 import { toast, updateSyncStatus as renderSyncStatus } from './ui.js';
-import { activateRecoveryCodes, createRecoveryCodes, listPasskeys, listSessions, passkeysSupported, redeemRecoveryCode, registerPasskey, removePasskey, renamePasskey, revokeSession, signInWithPasskey } from './passkeys.js';
+import { activateRecoveryCodes, codeSignInEnabled, createRecoveryCodes, disableCodeSignIn, listPasskeys, listSessions, passkeysSupported, redeemRecoveryCode, registerPasskey, removePasskey, renamePasskey, revokeSession, signInWithPasskey } from './passkeys.js';
 
 // DOM elements
 const syncStatusText = document.getElementById('sync-status-text');
@@ -35,6 +35,9 @@ const recoverySignIn = /** @type {HTMLButtonElement} */ (document.getElementById
 const sessionsDetails = /** @type {HTMLDetailsElement} */ (document.getElementById('sessions-details'));
 const sessionsList = /** @type {HTMLElement} */ (document.getElementById('sessions-list'));
 const sessionsStatus = /** @type {HTMLElement} */ (document.getElementById('sessions-status'));
+const codeSignInDetails = /** @type {HTMLDetailsElement} */ (document.getElementById('code-signin-details'));
+const codeSignInStatus = /** @type {HTMLElement} */ (document.getElementById('code-signin-status'));
+const codeSignInDisable = /** @type {HTMLButtonElement} */ (document.getElementById('code-signin-disable'));
 const syncFromCloudBtn = /** @type {HTMLButtonElement} */ (document.getElementById('sync-from-cloud'));
 const syncToCloudBtn = /** @type {HTMLButtonElement} */ (document.getElementById('sync-to-cloud'));
 const syncCollapses = /** @type {NodeListOf<HTMLDetailsElement>} */ (document.querySelectorAll('.sync-collapse'));
@@ -306,6 +309,10 @@ async function showCode() {
   }
 
   try {
+    if (!await codeSignInEnabled(token)) {
+      toast('Code sign-in is disabled. Use a passkey or recovery code.');
+      return;
+    }
     const data = await apiFetchCode(token);
     const code = data.code;
 
@@ -565,6 +572,36 @@ export function initSyncService({ getEntries, setEntries, getRitalinEntries, set
   showCodeBtn.addEventListener('click', showCode);
   passkeyDetails.addEventListener('toggle', () => { if (passkeyDetails.open) void refreshPasskeys(); });
   sessionsDetails.addEventListener('toggle', () => { if (sessionsDetails.open) void refreshSessions(); });
+  codeSignInDetails.addEventListener('toggle', async () => {
+    if (!codeSignInDetails.open) return;
+    const token = getToken();
+    if (!token) return;
+    codeSignInDisable.disabled = true;
+    codeSignInStatus.textContent = 'Checking sign-in settings...';
+    try {
+      const enabled = await codeSignInEnabled(token);
+      if (token !== getToken()) return;
+      codeSignInStatus.textContent = enabled ? 'Code sign-in is enabled.' : 'Code sign-in is disabled.';
+      codeSignInDisable.hidden = !enabled;
+      codeSignInDisable.disabled = !passkeysSupported();
+    } catch { codeSignInStatus.textContent = 'Could not load sign-in settings.'; }
+  });
+  codeSignInDisable.addEventListener('click', async () => {
+    const token = getToken();
+    if (!token || !window.confirm('Disable six-character code sign-in for this account? Existing sessions stay signed in.')) return;
+    codeSignInDisable.disabled = true;
+    try {
+      const proof = await signInWithPasskey(true);
+      if (token !== getToken()) return;
+      await disableCodeSignIn(token, proof);
+      if (token !== getToken()) return;
+      codeSignInStatus.textContent = 'Code sign-in is disabled.';
+      codeSignInDisable.hidden = true;
+      toast('Code sign-in disabled.');
+    } catch (error) {
+      toast(error instanceof Error ? error.message : 'Could not disable code sign-in.');
+    } finally { codeSignInDisable.disabled = false; }
+  });
   const supported = passkeysSupported();
   recoveryGenerate.disabled = !supported;
   recoveryGenerate.addEventListener('click', async () => {

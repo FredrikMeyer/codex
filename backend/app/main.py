@@ -536,6 +536,35 @@ def create_app(
         response.headers["Cache-Control"] = "no-store"
         return response
 
+    @app.get("/code-signin")
+    @require_auth()
+    def code_signin_status() -> Any:
+        if sqlite is None:
+            return jsonify({"error": "Account settings require SQLite storage"}), 503
+        code = code_repository.get_code_for_token(request.headers["Authorization"].split()[1])
+        if code is None:
+            return jsonify({"error": "Invalid token"}), 401
+        return jsonify({"enabled": sqlite.code_signin_enabled(code)})
+
+    @app.post("/code-signin/disable")
+    @limiter.limit("10 per minute")
+    @require_auth()
+    def disable_code_signin() -> Any:
+        if sqlite is None:
+            return jsonify({"error": "Account settings require SQLite storage"}), 503
+        code = code_repository.get_code_for_token(request.headers["Authorization"].split()[1])
+        if code is None:
+            return jsonify({"error": "Invalid token"}), 401
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict) or not isinstance(payload.get("verification_token"), str):
+            return jsonify({"error": "Passkey verification required"}), 400
+        result = sqlite.disable_code_signin(code, payload["verification_token"])
+        if result == "proof":
+            return jsonify({"error": "Fresh passkey verification required"}), 403
+        if result == "alternatives":
+            return jsonify({"error": "A passkey and a tested recovery set with unused codes are required"}), 409
+        return jsonify({"status": "disabled"})
+
     @app.post("/generate-code")
     @limiter.limit("5 per hour")
     def generate_code() -> Any:
@@ -551,7 +580,7 @@ def create_app(
         if not code:
             return jsonify({"error": "Code is required"}), 400
 
-        if not code_repository.record_login(code):
+        if not isinstance(code, str) or (sqlite is not None and not sqlite.code_signin_enabled(code)) or not code_repository.record_login(code):
             return jsonify({"error": "Invalid code"}), 400
 
         return jsonify({"status": "ok"})
@@ -562,10 +591,10 @@ def create_app(
         payload = request.get_json(silent=True) or {}
         code = payload.get("code")
 
-        if not code:
+        if not isinstance(code, str) or not code:
             return jsonify({"error": "Code is required"}), 400
 
-        token = code_repository.generate_token(code)
+        token = sqlite.exchange_code_for_token(code) if sqlite is not None else code_repository.generate_token(code)
 
         if token is None:
             return jsonify({"error": "Invalid code"}), 400
