@@ -1,5 +1,8 @@
 import { sumForType } from './tracker.js';
 import { buildAsthmaChartSvg, buildRitalinChartSvg } from './charts.js';
+import { formatHours } from './workHours.js';
+
+const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 /** @param {string} message @returns {void} */
 export function toast(message) {
@@ -182,6 +185,58 @@ export function buildWeeklySummaryHtml(stats) {
     <span class="weekly-count">${thisWeek} rescue ${thisWeek === 1 ? 'use' : 'uses'} this week</span>
     <span class="weekly-delta ${cls}">${changeText}</span>
   `;
+}
+
+/**
+ * @param {number} balance
+ * @returns {string} e.g. +2.5 h, −1.0 h, 0.0 h
+ */
+function formatBalance(balance) {
+  if (balance === 0) return `${formatHours(0)} h`;
+  return `${balance > 0 ? '+' : '−'}${formatHours(Math.abs(balance))} h`;
+}
+
+/**
+ * @param {DayRow} day
+ * @returns {string}
+ */
+function describeWorkDay(day) {
+  const calendarLabel = day.calendar === 'weekend' ? 'Weekend'
+    : day.calendar === 'holiday' ? `Holiday: ${day.holidayName}`
+    : day.entry?.kind === 'vacation' ? 'Vacation'
+    : day.entry?.kind === 'sick' ? 'Sick'
+    : '';
+  const hours = day.entry?.kind === 'worked' ? `${formatHours(day.entry.hours)} h` : '';
+  return [calendarLabel, hours].filter(Boolean).join(' · ');
+}
+
+/**
+ * @param {MonthSummary} summary
+ * @returns {string}
+ */
+export function buildWorkMonthHtml(summary) {
+  const { days, totalHours, targetHours, balance } = summary;
+  const balanceHtml = balance === null
+    ? ''
+    : `<span class="work-balance ${balance > 0 ? 'positive' : balance < 0 ? 'negative' : 'even'}">${formatBalance(balance)}</span>`;
+  const rows = days.map((day) => `<button type="button" class="work-day ${day.calendar}" data-date="${day.date}">`
+    + `<span class="work-date">${WEEKDAY_NAMES[day.weekday]} ${Number(day.date.slice(8))}</span>`
+    + `<span class="work-detail">${describeWorkDay(day)}</span></button>`);
+  return `<div class="work-summary">`
+    + `<span class="work-total">${formatHours(totalHours)} h</span> logged`
+    + `<span class="work-target">${formatHours(targetHours)} h target</span>`
+    + `${balanceHtml}</div>`
+    + `<div class="work-days">${rows.join('')}</div>`;
+}
+
+/**
+ * @param {MonthSummary} summary
+ * @returns {void}
+ */
+export function renderWorkMonth(summary) {
+  const el = document.getElementById('work-month');
+  if (!el) return;
+  el.innerHTML = buildWorkMonthHtml(summary);
 }
 
 /**

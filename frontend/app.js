@@ -1,10 +1,12 @@
 import { lastTypeKey } from './config.js';
 import { generateId, createTimestamp, sumForType, migrateToEventLog, weeklyRescueSummary, parseTabFromSearch, removeEntriesOnDate } from './tracker.js';
 import { buildReportHtml } from './report.js';
-import { loadEntries, saveEntries, loadRitalinEntries, saveRitalinEntries } from './storage.js';
-import { toast, renderAsthmaHistory, renderAsthmaChart, renderRitalinHistory, renderRitalinChart, renderWeeklySummary } from './ui.js';
+import { loadEntries, saveEntries, loadRitalinEntries, saveRitalinEntries, loadWorkEntries, saveWorkEntries } from './storage.js';
+import { toast, renderAsthmaHistory, renderAsthmaChart, renderRitalinHistory, renderRitalinChart, renderWeeklySummary, renderWorkMonth } from './ui.js';
 import { initAsthmaEditDialog, openAsthmaEditDialog, initRitalinEditDialog, openRitalinEditDialog } from './editDialog.js';
-import { initSyncService, deleteEventsFromCloud, deleteRitalinEventsFromCloud } from './syncService.js';
+import { initWorkDialog, openWorkDialog } from './workDialog.js';
+import { monthSummary, applyDayDecision, editTimestamp } from './workHours.js';
+import { initSyncService, deleteEventsFromCloud, deleteRitalinEventsFromCloud, deleteWorkEventsFromCloud } from './syncService.js';
 
 // DOM elements
 const usageDate = /** @type {HTMLInputElement} */ (document.getElementById('usage-date'));
@@ -219,6 +221,7 @@ ritalinDateEl.value = typeof Temporal !== 'undefined'
   : new Date().toISOString().slice(0, 10);
 
 let ritalinEntries = loadRitalinEntries();
+let workEntries = loadWorkEntries();
 
 /** @returns {void} */
 function updateRitalinCountForDate() {
@@ -289,18 +292,73 @@ initRitalinEditDialog(
   renderRitalinAll
 );
 
+// --- Work hours ---
+const workMonthEl = /** @type {HTMLElement} */ (document.getElementById('work-month'));
+const workMonthLabelEl = /** @type {HTMLElement} */ (document.getElementById('work-month-label'));
+const workPrevMonthBtn = /** @type {HTMLButtonElement} */ (document.getElementById('work-prev-month'));
+const workNextMonthBtn = /** @type {HTMLButtonElement} */ (document.getElementById('work-next-month'));
+
+/** @returns {string} */
+function todayIso() {
+  return typeof Temporal !== 'undefined'
+    ? Temporal.Now.plainDateISO().toString()
+    : new Date().toISOString().slice(0, 10);
+}
+
+let viewedWorkYear = Number(todayIso().slice(0, 4));
+let viewedWorkMonth = Number(todayIso().slice(5, 7));
+/** @type {MonthSummary | null} */
+let workSummary = null;
+
+/** @returns {void} */
+function renderWork() {
+  workSummary = monthSummary(workEntries, viewedWorkYear, viewedWorkMonth, todayIso());
+  renderWorkMonth(workSummary);
+  workMonthLabelEl.textContent = new Date(Date.UTC(viewedWorkYear, viewedWorkMonth - 1, 1))
+    .toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+
+/** @param {number} deltaMonths @returns {void} */
+function stepWorkMonth(deltaMonths) {
+  const target = new Date(Date.UTC(viewedWorkYear, viewedWorkMonth - 1 + deltaMonths, 1));
+  viewedWorkYear = target.getUTCFullYear();
+  viewedWorkMonth = target.getUTCMonth() + 1;
+  renderWork();
+}
+
+workPrevMonthBtn.addEventListener('click', () => stepWorkMonth(-1));
+workNextMonthBtn.addEventListener('click', () => stepWorkMonth(1));
+
+workMonthEl.addEventListener('click', (event) => {
+  const row = /** @type {HTMLElement | null} */ (/** @type {Element} */ (event.target).closest('.work-day'));
+  const day = workSummary?.days.find((d) => d.date === row?.dataset['date']);
+  if (day) openWorkDialog(day);
+});
+
+initWorkDialog((date, decision) => {
+  const result = applyDayDecision(workEntries, date, decision, generateId(), editTimestamp());
+  workEntries = result.entries;
+  saveWorkEntries(workEntries);
+  deleteWorkEventsFromCloud(result.removedIds);
+  renderWork();
+});
+
 initSyncService({
   getEntries: () => entries,
   setEntries: (e) => { entries = e; },
   getRitalinEntries: () => ritalinEntries,
   setRitalinEntries: (e) => { ritalinEntries = e; },
+  getWorkEntries: () => workEntries,
+  setWorkEntries: (e) => { workEntries = e; },
   onSynced: (newEntries) => renderAll(newEntries),
   onRitalinSynced: (newEntries) => renderRitalinAll(newEntries),
+  onWorkSynced: renderWork,
   onLocalDataCleared: () => {
     updateCount(0);
     renderAll(entries);
     ritalinCountEl.textContent = '0';
     renderRitalinAll(ritalinEntries);
+    renderWork();
   }
 });
 
@@ -314,6 +372,7 @@ if ('serviceWorker' in navigator) {
 }
 
 renderAll(entries);
+renderWork();
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
@@ -324,4 +383,5 @@ document.addEventListener('visibilitychange', () => {
   updateCountForCurrentSelection();
   ritalinDateEl.value = today;
   updateRitalinCountForDate();
+  renderWork();
 });

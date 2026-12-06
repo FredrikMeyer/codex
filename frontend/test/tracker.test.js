@@ -129,6 +129,16 @@ test('reconcile keeps two identical-looking doses from different devices apart',
   assert.deepEqual(entries.map((e) => e.id), ['mine', 'theirs']);
 });
 
+test('reconcile leaves one work event per date after the day was edited on another device', () => {
+  const workEvent = (id, hours) => ({ id, date: '2026-12-01', timestamp: `2026-12-01T17:00:0${hours}.000Z`, kind: 'worked', hours });
+  const deviceB = [workEvent('old', 4)];
+  const cloudAfterEditOnDeviceA = [workEvent('new', 7)];
+  const { entries, added, removed } = reconcile(deviceB, cloudAfterEditOnDeviceA, new Set(['old']));
+  assert.deepEqual(entries.map((e) => e.id), ['new']);
+  assert.equal(added, 1);
+  assert.equal(removed, 1);
+});
+
 test('unsyncedEntries returns only events the cloud has not received', () => {
   const result = unsyncedEntries([ev('a'), ev('b')], new Set(['a']));
   assert.deepEqual(result.map((e) => e.id), ['b']);
@@ -356,6 +366,10 @@ test('parseTabFromSearch returns ritalin for ?tab=ritalin', () => {
 
 test('parseTabFromSearch returns asthma for ?tab=asthma', () => {
   assert.equal(parseTabFromSearch('?tab=asthma'), 'asthma');
+});
+
+test('parseTabFromSearch returns work for ?tab=work', () => {
+  assert.equal(parseTabFromSearch('?tab=work'), 'work');
 });
 
 test('parseTabFromSearch returns null when tab param is absent', () => {

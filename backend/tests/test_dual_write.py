@@ -146,3 +146,51 @@ def test_save_ritalin_event_duplicate_not_written_to_sqlite(log_repo: LogReposit
 def test_save_ritalin_events_batch_writes_to_sqlite(log_repo: LogRepository, sqlite: SqliteStorage) -> None:
     log_repo.save_ritalin_events_batch("ABC123", [_ritalin_event("r1"), _ritalin_event("r2")])
     assert len(sqlite.get_ritalin_events("ABC123")) == 2
+
+
+def _work_event(id: str = "work-1") -> dict:
+    return {
+        "id": id,
+        "date": "2026-12-01",
+        "timestamp": "2026-12-01T17:00:00.000Z",
+        "kind": "worked",
+        "hours": 7.5,
+    }
+
+
+def test_save_work_event_writes_to_json_and_sqlite(log_repo: LogRepository, sqlite: SqliteStorage) -> None:
+    log_repo.save_work_event("ABC123", _work_event())
+    assert [e["id"] for e in sqlite.get_work_events("ABC123")] == ["work-1"]
+    assert [e["id"] for e in log_repo.get_work_events("ABC123")] == ["work-1"]
+
+
+def test_save_work_event_duplicate_not_written_to_sqlite(log_repo: LogRepository, sqlite: SqliteStorage) -> None:
+    log_repo.save_work_event("ABC123", _work_event())
+    log_repo.save_work_event("ABC123", _work_event())
+    assert len(sqlite.get_work_events("ABC123")) == 1
+
+
+def test_save_work_events_batch_writes_to_sqlite(log_repo: LogRepository, sqlite: SqliteStorage) -> None:
+    saved = log_repo.save_work_events_batch("ABC123", [_work_event("w1"), _work_event("w2")])
+    assert saved == 2
+    assert len(sqlite.get_work_events("ABC123")) == 2
+
+
+def test_save_work_events_batch_skips_duplicates_in_sqlite(log_repo: LogRepository, sqlite: SqliteStorage) -> None:
+    log_repo.save_work_events_batch("ABC123", [_work_event("w1")])
+    saved = log_repo.save_work_events_batch("ABC123", [_work_event("w1"), _work_event("w2")])
+    assert saved == 1
+    assert len(sqlite.get_work_events("ABC123")) == 2
+
+
+def test_delete_work_events_removes_from_sqlite(log_repo: LogRepository, sqlite: SqliteStorage) -> None:
+    log_repo.save_work_events_batch("ABC123", [_work_event("w1"), _work_event("w2")])
+    log_repo.delete_work_events("ABC123", ["w1"])
+    assert [e["id"] for e in sqlite.get_work_events("ABC123")] == ["w2"]
+
+
+def test_work_events_work_without_sqlite(tmp_path: Path) -> None:
+    repo = LogRepository(tmp_path / "data.json")
+    repo.save_work_events_batch("ABC123", [_work_event("w1"), _work_event("w2")])
+    repo.delete_work_events("ABC123", ["w1"])
+    assert [e["id"] for e in repo.get_work_events("ABC123")] == ["w2"]

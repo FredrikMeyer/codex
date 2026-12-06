@@ -1,4 +1,4 @@
-const CACHE = 'asthma-tracker-v42';
+const CACHE = 'asthma-tracker-v45';
 const ASSET_PATHS = [
   '.',
   'index.html',
@@ -13,6 +13,9 @@ const ASSET_PATHS = [
   'editDialog.js',
   'syncService.js',
   'passkeys.js',
+  'holidays.js',
+  'workHours.js',
+  'workDialog.js',
   'manifest.webmanifest'
 ];
 const BASE_URL = self.location.href.replace(/service-worker\\.js(?:\\?.*)?$/, '');

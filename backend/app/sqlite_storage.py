@@ -91,6 +91,30 @@ class StoredRitalinEvent(TypedDict):
     received_at: str
 
 
+WorkEventKind = Literal["worked", "vacation", "sick"]
+
+
+class WorkEventData(TypedDict):
+    """Input shape for inserting a work-hours event."""
+
+    id: str
+    date: str
+    timestamp: str
+    kind: WorkEventKind
+    hours: float
+
+
+class StoredWorkEvent(TypedDict):
+    """Shape returned by get_work_events — all fields always present."""
+
+    id: str
+    date: str
+    timestamp: str
+    kind: WorkEventKind
+    hours: float
+    received_at: str
+
+
 class SqliteStorage:
     """
     Thread-safe SQLite storage for all application data.
@@ -189,6 +213,18 @@ class SqliteStorage:
                     count       INTEGER NOT NULL,
                     received_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS work_events (
+                    id          TEXT PRIMARY KEY,
+                    code        TEXT NOT NULL,
+                    date        TEXT NOT NULL,
+                    timestamp   TEXT NOT NULL,
+                    kind        TEXT NOT NULL CHECK(kind IN ('worked', 'vacation', 'sick')),
+                    hours       REAL NOT NULL,
+                    received_at TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_work_events_code ON work_events(code);
             """)
             # Serialize schema upgrades across application workers.
             with self._conn:
@@ -533,6 +569,54 @@ class SqliteStorage:
                 },
             )
             self._conn.commit()
+
+    def insert_work_event(self, code: str, event: WorkEventData, received_at: str) -> None:
+        """Insert a work-hours event, ignoring duplicates by id."""
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT OR IGNORE INTO work_events
+                    (id, code, date, timestamp, kind, hours, received_at)
+                VALUES
+                    (:id, :code, :date, :timestamp, :kind, :hours, :received_at)
+                """,
+                {
+                    "id": event["id"],
+                    "code": code,
+                    "date": event["date"],
+                    "timestamp": event["timestamp"],
+                    "kind": event["kind"],
+                    "hours": event["hours"],
+                    "received_at": received_at,
+                },
+            )
+            self._conn.commit()
+
+    def delete_work_event(self, code: str, event_id: str) -> None:
+        """Delete a work-hours event by ID for a user. No-op if not found."""
+        with self._lock:
+            self._conn.execute(
+                "DELETE FROM work_events WHERE id = ? AND code = ?", (event_id, code)
+            )
+            self._conn.commit()
+
+    def get_work_events(self, code: str) -> list[StoredWorkEvent]:
+        """Return all work-hours events for a user."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM work_events WHERE code = ?", (code,)
+            ).fetchall()
+            return [
+                StoredWorkEvent(
+                    id=row["id"],
+                    date=row["date"],
+                    timestamp=row["timestamp"],
+                    kind=row["kind"],
+                    hours=row["hours"],
+                    received_at=row["received_at"],
+                )
+                for row in rows
+            ]
 
     def delete_event(self, code: str, event_id: str) -> None:
         """Delete an asthma event by ID for a user. No-op if not found."""

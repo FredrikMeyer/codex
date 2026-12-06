@@ -200,7 +200,7 @@ export function worstWeeks(events, n = 3) {
 }
 
 /**
- * @template {UsageEvent | RitalinEvent} T
+ * @template {UsageEvent | RitalinEvent | WorkEvent} T
  * @param {T[]} entries
  * @param {string} oldId
  * @param {T} replacement
@@ -211,7 +211,7 @@ export function replaceEntry(entries, oldId, replacement) {
 }
 
 /**
- * @template {UsageEvent | RitalinEvent} T
+ * @template {UsageEvent | RitalinEvent | WorkEvent} T
  * @param {T[]} entries
  * @param {string} date
  * @returns {{ kept: T[], removedIds: string[] }}
@@ -224,7 +224,7 @@ export function removeEntriesOnDate(entries, date) {
 }
 
 /**
- * @template {UsageEvent | RitalinEvent} T
+ * @template {UsageEvent | RitalinEvent | WorkEvent} T
  * @param {T[]} entries
  * @param {Set<string>} syncedIds
  * @returns {T[]}
@@ -238,7 +238,7 @@ export function unsyncedEntries(entries, syncedIds) {
  * already synced, so a synced local event missing from the cloud was deleted
  * on another device. Local events never uploaded are always kept.
  *
- * @template {UsageEvent | RitalinEvent} T
+ * @template {UsageEvent | RitalinEvent | WorkEvent} T
  * @param {T[]} localEntries
  * @param {T[]} cloudEntries
  * @param {Set<string>} syncedIds
@@ -258,9 +258,9 @@ export function reconcile(localEntries, cloudEntries, syncedIds) {
 
 /**
  * @param {string} search
- * @returns {'asthma' | 'ritalin' | null}
+ * @returns {'asthma' | 'ritalin' | 'work' | null}
  */
 export function parseTabFromSearch(search) {
   const tab = new URLSearchParams(search).get('tab');
-  return tab === 'asthma' || tab === 'ritalin' ? tab : null;
+  return tab === 'asthma' || tab === 'ritalin' || tab === 'work' ? tab : null;
 }
