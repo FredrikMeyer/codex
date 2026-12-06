@@ -481,13 +481,6 @@ def test_passkey_register_and_sign_in_in_browser(page: Page, frontend_url: str, 
         with app.test_client() as client:
             for value in (token, new_token):
                 assert client.get("/code", headers={"Authorization": f"Bearer {value}"}).get_json()["code"] == code
-        page.locator("#code-signin-details summary").click()
-        expect(page.locator("#code-signin-status")).to_have_text("Code sign-in is enabled.")
-        page.once("dialog", lambda dialog: dialog.accept())
-        page.locator("#code-signin-disable").click()
-        expect(page.locator("#code-signin-status")).to_have_text("Code sign-in is disabled.")
-        with app.test_client() as client:
-            assert client.post("/generate-token", json={"code": code}).status_code == 400
         page.locator("#sessions-details summary").click()
         current = page.locator("#sessions-list li").filter(has_text="this session")
         expect(current).to_have_count(1)

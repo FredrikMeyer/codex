@@ -492,11 +492,15 @@ class SqliteStorage:
         with self._lock:
             return self._conn.execute("SELECT 1 FROM code_signin_disabled_v1 WHERE code = ?", (code,)).fetchone() is None
 
-    def disable_code_signin(self, code: str, verification_token: str) -> str:
+    def admin_set_code_signin(self, code: str, enabled: bool) -> str:
+        """Change one account's code sign-in setting using local admin access."""
         with self._lock, self._conn:
             self._conn.execute("BEGIN IMMEDIATE")
-            if not self._consume_management_proof(code, verification_token):
-                return "proof"
+            if not self._conn.execute("SELECT 1 FROM codes WHERE code = ?", (code,)).fetchone():
+                return "missing"
+            if enabled:
+                self._conn.execute("DELETE FROM code_signin_disabled_v1 WHERE code = ?", (code,))
+                return "ok"
             passkey = self._conn.execute("SELECT 1 FROM passkey_credentials WHERE code = ?", (code,)).fetchone()
             recovery = self._conn.execute("SELECT 1 FROM recovery_batches_v1 b JOIN recovery_verified_v1 v ON b.batch_id = v.batch_id JOIN recovery_codes_v1 c ON c.batch_id = b.batch_id WHERE b.code = ? AND b.state = 'active' LIMIT 1", (code,)).fetchone()
             if not passkey or not recovery:

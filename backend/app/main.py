@@ -546,25 +546,6 @@ def create_app(
             return jsonify({"error": "Invalid token"}), 401
         return jsonify({"enabled": sqlite.code_signin_enabled(code)})
 
-    @app.post("/code-signin/disable")
-    @limiter.limit("10 per minute")
-    @require_auth()
-    def disable_code_signin() -> Any:
-        if sqlite is None:
-            return jsonify({"error": "Account settings require SQLite storage"}), 503
-        code = code_repository.get_code_for_token(request.headers["Authorization"].split()[1])
-        if code is None:
-            return jsonify({"error": "Invalid token"}), 401
-        payload = request.get_json(silent=True)
-        if not isinstance(payload, dict) or not isinstance(payload.get("verification_token"), str):
-            return jsonify({"error": "Passkey verification required"}), 400
-        result = sqlite.disable_code_signin(code, payload["verification_token"])
-        if result == "proof":
-            return jsonify({"error": "Fresh passkey verification required"}), 403
-        if result == "alternatives":
-            return jsonify({"error": "A passkey and a tested recovery set with unused codes are required"}), 409
-        return jsonify({"status": "disabled"})
-
     @app.post("/generate-code")
     @limiter.limit("5 per hour")
     def generate_code() -> Any:
