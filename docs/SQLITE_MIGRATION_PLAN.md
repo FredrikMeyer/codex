@@ -165,7 +165,7 @@ database taken inside the app.
   gate for Step 9. Restore by copying a snapshot over `codex.db` while the app is stopped.
 - `fetch-db.sh` already downloads a consistent snapshot to a local machine.
 
-### Step 8 — Show a warning in the frontend when the backend is unhealthy
+### Step 8 — Show a warning in the frontend when the backend is unhealthy ✅ DONE
 
 A small warning triangle appears in the frontend when something is wrong on the server, the
 first case being "no recent backup". It is hidden when everything is fine.
@@ -186,8 +186,10 @@ first case being "no recent backup". It is hidden when everything is fine.
 - **Later.** Other problems can reuse the same channel, such as a failing scheduler or a
   database that cannot be written.
 
-Open question: should `/status` need a token? Recommended yes, since only signed-in users have
-cloud data at risk and it avoids leaking server state.
+`/status` requires a token (decided 2026-12-07): only signed-in users have cloud data at risk, and
+it avoids exposing server state. In production it also reports `backup_not_configured` when
+`BACKUP_DIR` is unset. The triangle is a `<details>` in the header, so the popover needs no JS.
+The title shrinks to 1.5rem below 600px so the triangle does not wrap it or shift the layout.
 
 ### Step 9 — Contract: stop JSON writes, remove `storage.py`
 
@@ -246,7 +248,7 @@ off-server copy.
 | Modify | `backend/app/repository.py` — switch reads to SQLite | ✅ Done |
 | Create | `backend/app/backup.py`, `backup_scheduler.py` and tests | ✅ Done (Step 7) |
 | Modify | `backend/app/main.py`, compose files: start scheduler, `BACKUP_DIR` | ✅ Done (Step 7) |
-| Create | `/status` endpoint, frontend warning triangle | Step 8 |
+| Create | `/status` endpoint, `backendStatus.js`, warning triangle | ✅ Done (Step 8) |
 | Delete | `backend/app/storage.py` | Step 9 |
 
 ---
