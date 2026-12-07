@@ -13,6 +13,32 @@ export function toast(message) {
 }
 
 /**
+ * Shows the warning triangle with the given problems, or hides it when there are none.
+ * @param {BackendWarning | null} warning
+ * @returns {void}
+ */
+export function renderBackendWarning(warning) {
+  const container = /** @type {HTMLDetailsElement} */ (document.getElementById('backend-warning'));
+  const summary = /** @type {HTMLElement} */ (document.getElementById('backend-warning-summary'));
+  const list = /** @type {HTMLElement} */ (document.getElementById('backend-warning-list'));
+  container.hidden = warning === null;
+  if (warning === null) {
+    container.open = false;
+    summary.removeAttribute('title');
+    summary.removeAttribute('aria-label');
+    list.replaceChildren();
+    return;
+  }
+  summary.title = warning.label;
+  summary.setAttribute('aria-label', warning.label);
+  list.replaceChildren(...warning.messages.map((message) => {
+    const item = document.createElement('li');
+    item.textContent = message;
+    return item;
+  }));
+}
+
+/**
  * @param {UsageEvent[]} events
  * @param {(date: string) => void} onDeleteDate
  * @param {((event: UsageEvent) => void) | null} onEditEntry

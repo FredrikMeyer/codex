@@ -109,3 +109,21 @@ interface UploadResult {
   successCount: number;
   errorCount: number;
 }
+
+/** One thing the backend reports as wrong, from GET /status. */
+interface BackendProblem {
+  code: string;
+  message: string;
+}
+
+/** The backend's health report from GET /status. */
+interface BackendStatus {
+  ok: boolean;
+  problems: BackendProblem[];
+}
+
+/** What the warning triangle shows when the backend reports problems. */
+interface BackendWarning {
+  label: string;
+  messages: string[];
+}
