@@ -295,6 +295,15 @@ button:disabled {
   background: #10b981;
 }
 
+.sync-card > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.sync-card > summary::-webkit-details-marker { display: none; }
+.sync-card > summary .sync-status { margin-bottom: 0; }
+.sync-card[open] > summary { margin-bottom: 12px; }
+.sync-card[open] > summary .sync-collapse-chevron { transform: rotate(90deg); }
+
 .sync-collapse {
   margin-bottom: 4px;
 }
