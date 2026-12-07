@@ -20,7 +20,7 @@ main.py  ──► LogRepository   ──► sqlite_storage.py  ──► codex.
 ```
 
 Repositories read from SQLite (Step 6 complete). Both still dual-write to JSON as a live
-backup. `storage.py` will be removed in Step 8 once production is verified stable.
+backup. `storage.py` will be removed in Step 9 once production is verified stable.
 
 ---
 
@@ -30,7 +30,7 @@ backup. `storage.py` will be removed in Step 8 once production is verified stabl
 main.py  ──► CodeRepository  ──► sqlite_storage.py  ──► codex.db
 repository.py (LogRepository)  ──► sqlite_storage.py  ──► codex.db
 
-backup.py (standalone script)  ──► codex.db  ──► backups/YYYY-MM-DD.json
+backup_scheduler.py (in-app thread)  ──► codex.db  ──► backups/codex-YYYY-MM-DD.db
 ```
 
 SQLite chosen over PostgreSQL because:
@@ -147,73 +147,71 @@ one commit away: swap reads back to JSON.
 
 Update test fixtures to use `SqliteStorage(':memory:')` as the primary. ✅ Tests pass.
 
-### Step 7 — Deploy and verify SQLite reads
+### Step 7 — Replace the JSON backup with daily SQLite snapshots
 
-Deploy and verify via logs that the migration sentinel is written and SQLite reads are
-serving requests correctly.
+Decision (2026-12-07): the JSON dual-write is not a complete backup (it lacks passkeys,
+sessions, recovery codes and revoked tokens), so it is replaced by a snapshot of the whole
+database taken inside the app.
 
-### Step 8 — Contract: stop JSON writes, remove `storage.py`
+- ✅ `backend/app/backup.py`: `backup_if_due()` copies `codex.db` with `sqlite3.backup()` to
+  `codex-YYYY-MM-DD.db` and keeps the newest `BACKUP_KEEP` (default 30). An exclusive
+  non-blocking `flock` on `.backup.lock` means only one gunicorn worker copies; the OS
+  releases it if that worker dies.
+- ✅ `backend/app/backup_scheduler.py`: a daemon thread that runs `backup_if_due` on start-up
+  and then hourly, so a restart that missed the usual time still catches up. Started from
+  `create_app()` only when `BACKUP_DIR` is set; both compose files set
+  `BACKUP_DIR=/app/data/backups`.
+- Deploy, then confirm a `codex-YYYY-MM-DD.db` file appears in `data/backups/`. This is the
+  gate for Step 9. Restore by copying a snapshot over `codex.db` while the app is stopped.
+- `fetch-db.sh` already downloads a consistent snapshot to a local machine.
 
-Once production is confirmed stable on SQLite reads (Step 7), in a follow-up commit:
+### Step 8 — Show a warning in the frontend when the backend is unhealthy
+
+A small warning triangle appears in the frontend when something is wrong on the server, the
+first case being "no recent backup". It is hidden when everything is fine.
+
+- **Backend.** A framework-independent `backup_status(directory, now)` in `backup.py` returns
+  the problems found, for example `{"code": "backup_missing", "message": "No backup in the
+  last 36 hours"}`. It derives the answer from the newest snapshot file on disk, not from
+  in-process state, because the two gunicorn workers would otherwise disagree. A thin
+  authenticated `GET /status` returns `{"ok": bool, "problems": [...]}`. `/health` is left
+  alone: Docker's healthcheck uses it and it must stay a plain 200.
+- **Frontend.** `api.js` fetches `/status` on start-up and after each sync when signed in. A
+  pure function in a new module maps the response to what is shown, so it can be unit-tested.
+  `ui.js` renders a triangle with an accessible label and a tooltip or popover listing the
+  problems. A failed request or being offline shows nothing here, because sync errors are
+  already reported elsewhere.
+- **Checks.** Bump `CACHE` in `service-worker.js`. Take Playwright screenshots of every state:
+  ok (no triangle), problem (triangle and message), signed out, and mobile and desktop.
+- **Later.** Other problems can reuse the same channel, such as a failing scheduler or a
+  database that cannot be written.
+
+Open question: should `/status` need a token? Recommended yes, since only signed-in users have
+cloud data at risk and it avoids leaking server state.
+
+### Step 9 — Contract: stop JSON writes, remove `storage.py`
+
+Once Step 7 is verified in production, in a follow-up commit:
 - Remove the `Path`/JSON arguments from `CodeRepository` and `LogRepository`
-- Delete `storage.py`
-- Remove `DATA_FILE` from `create_app()` and `docker-compose.yml`
-- Remove `migrate_json_to_sqlite` call from `create_app()` (migration is history)
+- Delete `storage.py`, `migrate.py`'s JSON migration and `cleanup_tokens.py`
+- Remove `DATA_FILE` and `ASTHMA_DATA_FILE` from `create_app()` and the compose files
+- Remove the `migrate_json_to_sqlite` call from `create_app()` (migration is history)
 
-JSON file on disk is kept as a static backup but no longer written to. ✅ Tests pass.
+The JSON file on disk is kept as a static archive but is no longer written. ✅ Tests pass.
 
 ---
 
-## Nightly JSON Backup
+## Daily Snapshots (replaces the nightly JSON backup)
 
-### `backend/backup.py` (standalone script)
+| Setting | Default | Meaning |
+|---------|---------|---------|
+| `BACKUP_DIR` | unset (disabled) | Directory for `codex-YYYY-MM-DD.db` snapshots |
+| `BACKUP_KEEP` | `30` | Number of newest snapshots to keep (a file count, not a calendar window) |
 
-```python
-#!/usr/bin/env python3
-"""
-Export the SQLite database to a dated JSON backup file.
-
-Usage:
-    python backup.py --db /app/data/codex.db --out /app/data/backups/
-"""
-```
-
-The script:
-1. Reads `DB_FILE` from env (or `--db` arg).
-2. Exports all three tables into the same JSON shape as the old `storage.json`:
-   ```json
-   {
-     "codes": [...],
-     "events": [...],
-     "ritalin_events": [...]
-   }
-   ```
-3. Writes to `<out-dir>/YYYY-MM-DD.json` (today's date in UTC).
-4. Keeps the last 30 backups, deletes older ones.
-5. Exits 0 on success, non-zero on error (so cron can email on failure).
-
-### Running the backup — host-level cron on the droplet
-
-The container does not have cron. Run the backup from the host:
-
-```cron
-# /etc/cron.d/codex-backup  (on the droplet)
-0 2 * * * root docker exec asthma-backend python /app/backup.py >> /var/log/codex-backup.log 2>&1
-```
-
-The backup files land in `/app/data/backups/` inside the container, which maps to
-`~/codex/backend/data/backups/` on the host (same volume mount). They survive container
-restarts and upgrades.
-
-### Retrieving a backup locally
-
-Add `fetch-backup.sh` alongside `fetch-app-logs.sh`:
-
-```bash
-#!/usr/bin/env bash
-# Copy latest backup JSON from the droplet.
-ssh droplet "cat ~/codex/backend/data/backups/\$(ls -1 ~/codex/backend/data/backups/ | tail -1)"
-```
+Snapshots are named after the UTC day and are about the size of `codex.db`. The backup
+directory lives on the same volume as the database, so it protects against corruption and
+accidental deletes but not against losing the droplet; use `fetch-db.sh` to keep an
+off-server copy.
 
 ---
 
@@ -246,9 +244,10 @@ ssh droplet "cat ~/codex/backend/data/backups/\$(ls -1 ~/codex/backend/data/back
 | Create | `backend/app/migrate.py` | ✅ Done |
 | Create | `backend/tests/test_migrate.py` | ✅ Done |
 | Modify | `backend/app/repository.py` — switch reads to SQLite | ✅ Done |
-| Create | `backend/backup.py` | Step 7 |
-| Create | `fetch-backup.sh` | Step 7 |
-| Delete | `backend/app/storage.py` | Step 8 |
+| Create | `backend/app/backup.py`, `backup_scheduler.py` and tests | ✅ Done (Step 7) |
+| Modify | `backend/app/main.py`, compose files: start scheduler, `BACKUP_DIR` | ✅ Done (Step 7) |
+| Create | `/status` endpoint, frontend warning triangle | Step 8 |
+| Delete | `backend/app/storage.py` | Step 9 |
 
 ---
 
