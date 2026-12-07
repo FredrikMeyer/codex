@@ -18,6 +18,7 @@ services:
       - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-https://fredrikmeyer.github.io}
       - DATA_FILE=/app/data/storage.json
       - DB_FILE=/app/data/codex.db
+      - BACKUP_DIR=/app/data/backups
 
     # Persist data between container restarts
     volumes:

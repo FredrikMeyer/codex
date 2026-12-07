@@ -44,6 +44,8 @@ from webauthn.helpers.structs import (
 )
 from werkzeug.middleware.proxy_fix import ProxyFix
 
+from .backup import DEFAULT_KEEP
+from .backup_scheduler import BackupScheduler
 from .migrate import migrate_json_to_sqlite, migrate_legacy_token_hashes
 from .repository import CodeRepository, LogRepository
 from .sqlite_storage import PasskeyCredential, SqliteStorage
@@ -235,6 +237,16 @@ def create_app(
     if sqlite:
         migrate_json_to_sqlite(app.config["DATA_FILE"], sqlite)
         migrate_legacy_token_hashes(app.config["DATA_FILE"], sqlite)
+
+    backup_dir = os.environ.get("BACKUP_DIR")
+    if sqlite and resolved_db_file and backup_dir:
+        scheduler = BackupScheduler(
+            Path(resolved_db_file),
+            Path(backup_dir),
+            keep=int(os.environ.get("BACKUP_KEEP", DEFAULT_KEEP)),
+        )
+        scheduler.start()
+        app.extensions["backup_scheduler"] = scheduler
 
     # Create repositories for data access
     code_repository = CodeRepository(app.config["DATA_FILE"], sqlite=sqlite)
