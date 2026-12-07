@@ -1,7 +1,8 @@
 import { reconcile, unsyncedEntries } from './tracker.js';
 import { saveEntries, saveRitalinEntries, saveWorkEntries, getToken, setToken, clearToken, hasToken, loadAsthmaSyncedIds, saveAsthmaSyncedIds, loadRitalinSyncedIds, saveRitalinSyncedIds, loadWorkSyncedIds, saveWorkSyncedIds } from './storage.js';
-import { apiGenerateCode, apiGenerateToken, apiFetchCode, apiUploadEvents, apiDownloadEvents, apiUploadRitalinEvents, apiDownloadRitalinEvents, apiDeleteEvents, apiDeleteRitalinEvents, apiUploadWorkEvents, apiDownloadWorkEvents, apiDeleteWorkEvents } from './api.js';
-import { toast, updateSyncStatus as renderSyncStatus } from './ui.js';
+import { apiGenerateCode, apiGenerateToken, apiFetchCode, apiUploadEvents, apiDownloadEvents, apiUploadRitalinEvents, apiDownloadRitalinEvents, apiDeleteEvents, apiDeleteRitalinEvents, apiUploadWorkEvents, apiDownloadWorkEvents, apiDeleteWorkEvents, apiFetchStatus } from './api.js';
+import { toast, updateSyncStatus as renderSyncStatus, renderBackendWarning } from './ui.js';
+import { backendWarning } from './backendStatus.js';
 import { activateRecoveryCodes, codeSignInEnabled, createRecoveryCodes, listPasskeys, listSessions, passkeysSupported, redeemRecoveryCode, registerPasskey, removePasskey, renamePasskey, revokeSession, signInWithPasskey } from './passkeys.js';
 
 // DOM elements
@@ -76,8 +77,26 @@ function clearRecovery() {
   recoveryPending.hidden = true;
 }
 
+/** @returns {Promise<void>} */
+async function refreshBackendStatus() {
+  const token = getToken();
+  if (!token) {
+    renderBackendWarning(null);
+    return;
+  }
+  /** @type {BackendWarning | null} */
+  let warning = null;
+  try {
+    warning = backendWarning(await apiFetchStatus(token));
+  } catch {
+    // Being offline or signed out is reported by the sync status; show no server warning.
+  }
+  if (getToken() === token) renderBackendWarning(warning);
+}
+
 /** @returns {void} */
 function updateSyncStatus() {
+  void refreshBackendStatus();
   if (pendingRecovery && pendingRecovery.token !== getToken()) clearRecovery();
   passkeyListRequest++;
   sessionsRequest++;
@@ -418,6 +437,7 @@ async function syncToCloud() {
   } finally {
     syncToCloudBtn.disabled = false;
     syncToCloudBtn.textContent = 'Sync to Cloud';
+    void refreshBackendStatus();
   }
 }
 
@@ -473,6 +493,7 @@ async function syncFromCloud() {
   } finally {
     syncFromCloudBtn.disabled = false;
     syncFromCloudBtn.textContent = 'Sync from Cloud';
+    void refreshBackendStatus();
   }
 }
 

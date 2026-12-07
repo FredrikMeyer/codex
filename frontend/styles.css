@@ -27,11 +27,45 @@ body {
 header {
   max-width: 900px;
   margin: 0 auto 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  position: relative;
+}
+
+.backend-warning > summary {
+  list-style: none;
+  cursor: pointer;
+  color: #f59e0b;
+  display: flex;
+  padding: 6px;
+  margin: -6px;
+  border-radius: 8px;
+}
+.backend-warning > summary::-webkit-details-marker { display: none; }
+.backend-warning > summary:focus-visible { outline: 2px solid #f59e0b; }
+.backend-warning-list {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 10;
+  margin: 4px 0 0;
+  padding: 10px 14px 10px 30px;
+  max-width: min(320px, 100%);
+  border-radius: 12px;
+  border: 1px solid #f59e0b;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.9rem;
 }
 
 .header-title {
   font-size: 1.8rem;
   font-weight: 700;
+}
+@media (max-width: 600px) {
+  .header-title { font-size: 1.5rem; }
 }
 .subtitle {
   color: var(--muted);

@@ -105,6 +105,21 @@ export async function apiFetchCode(token) {
 
 /**
  * @param {string} token
+ * @returns {Promise<BackendStatus>}
+ */
+export async function apiFetchStatus(token) {
+  const response = await fetch(`${backendUrl}/status`, {
+    method: 'GET',
+    headers: { 'Authorization': `Bearer ${token}` }
+  });
+  if (!response.ok) {
+    throw await createApiError(response, { operation: 'Fetch backend status', endpoint: '/status' });
+  }
+  return response.json();
+}
+
+/**
+ * @param {string} token
  * @param {UsageEvent[]} events
  * @returns {Promise<UploadResult>}
  */

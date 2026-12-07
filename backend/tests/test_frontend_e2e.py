@@ -1335,3 +1335,105 @@ def test_existing_event_array_is_not_modified_by_migration(page: Page, frontend_
     expect(entries).to_have_count(1)
     expect(entries.first).to_contain_text("2026-01-30")
     expect(entries.first).to_contain_text("2 doses")
+
+
+CORS_HEADERS = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization"}
+
+
+def _stub_backend_status(page: Page, status: int, body: dict | None = None) -> list[str]:
+    """Stub /code and /status; return the Authorization headers seen on /status."""
+    status_auth_headers: list[str] = []
+
+    def respond_code(route):
+        route.fulfill(status=200, json={"code": "ABC123"}, headers=CORS_HEADERS)
+
+    def respond_status(route):
+        if route.request.method == "OPTIONS":
+            route.fulfill(status=200, headers=CORS_HEADERS)
+            return
+        status_auth_headers.append(route.request.headers.get("authorization", ""))
+        if status == 0:
+            route.abort()
+            return
+        route.fulfill(status=status, json=body or {}, headers=CORS_HEADERS)
+
+    page.route("**/code", respond_code)
+    page.route("**/status", respond_status)
+    return status_auth_headers
+
+
+def _load_signed_in(page: Page, frontend_url: str) -> None:
+    page.goto(frontend_url)
+    page.evaluate("localStorage.setItem('asthma-auth-token', 'saved-token')")
+    page.reload()
+
+
+NO_BACKUP = {
+    "ok": False,
+    "problems": [{"code": "backup_missing", "message": "No database backups found"}],
+}
+
+
+def test_backend_warning_shows_problem_when_signed_in(page: Page, frontend_url: str):
+    seen = _stub_backend_status(page, 200, NO_BACKUP)
+    _load_signed_in(page, frontend_url)
+
+    summary = page.locator("#backend-warning-summary")
+    expect(summary).to_be_visible()
+    expect(summary).to_have_attribute("aria-label", "Server problem: No database backups found")
+    summary.click()
+    expect(page.locator("#backend-warning-list")).to_contain_text("No database backups found")
+    assert seen[0] == "Bearer saved-token"
+
+
+def test_backend_warning_lists_every_problem(page: Page, frontend_url: str):
+    _stub_backend_status(page, 200, {
+        "ok": False,
+        "problems": [
+            {"code": "backup_stale", "message": "No database backup since 2026-12-05"},
+            {"code": "other", "message": "Something else"},
+        ],
+    })
+    _load_signed_in(page, frontend_url)
+
+    expect(page.locator("#backend-warning-summary")).to_have_attribute("aria-label", "2 server problems")
+    page.locator("#backend-warning-summary").click()
+    expect(page.locator("#backend-warning-list li")).to_have_text(
+        ["No database backup since 2026-12-05", "Something else"]
+    )
+
+
+@pytest.mark.parametrize(("status", "body"), [
+    (200, {"ok": True, "problems": []}),
+    (401, {"error": "Invalid token"}),
+    (503, {}),
+    (0, None),
+])
+def test_backend_warning_hidden_when_nothing_is_wrong_or_status_unavailable(
+    page: Page, frontend_url: str, status: int, body: dict | None
+):
+    _stub_backend_status(page, status, body)
+    _load_signed_in(page, frontend_url)
+
+    expect(page.locator("#sync-status-text")).not_to_have_text("Checking connection...")
+    expect(page.locator("#backend-warning")).to_be_hidden()
+
+
+def test_backend_warning_not_requested_or_shown_when_signed_out(page: Page, frontend_url: str):
+    seen = _stub_backend_status(page, 200, NO_BACKUP)
+    page.goto(frontend_url)
+
+    expect(page.locator("#backend-warning")).to_be_hidden()
+    assert seen == []
+
+
+def test_backend_warning_disappears_on_disconnect(page: Page, frontend_url: str):
+    _stub_backend_status(page, 200, NO_BACKUP)
+    _load_signed_in(page, frontend_url)
+    expect(page.locator("#backend-warning-summary")).to_be_visible()
+
+    open_sync_card(page)
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.locator("#disconnect-sync").click()
+
+    expect(page.locator("#backend-warning")).to_be_hidden()
