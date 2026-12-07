@@ -85,6 +85,11 @@ class BackendServer(threading.Thread):
             self.server.shutdown()
 
 
+
+def open_sync_card(page: Page) -> None:
+    """Expand the collapsed-by-default Cloud Sync card."""
+    page.locator("#sync-card > summary").click()
+
 @pytest.fixture(scope="module")
 def frontend_url():
     """Start a server for the frontend files."""
@@ -378,6 +383,7 @@ def test_ui_elements_present(page: Page, frontend_url: str):
 def test_sync_setup_ui_elements_present(page: Page, frontend_url: str):
     """Test that sync setup UI elements are present."""
     page.goto(frontend_url)
+    open_sync_card(page)
 
     # Sync status section
     expect(page.locator("#sync-status")).to_be_visible()
@@ -416,8 +422,10 @@ def test_startup_checks_saved_token(page: Page, frontend_url: str, status: int, 
 
     page.route("**/code", respond)
     page.goto(frontend_url)
+    open_sync_card(page)
     page.evaluate("localStorage.setItem('asthma-auth-token', 'saved-token')")
     page.reload()
+    open_sync_card(page)
     expect(page.locator("#sync-status-text")).to_have_text(expected if status != 401 else "Session expired — reconnect")
     assert page.evaluate("localStorage.getItem('asthma-auth-token')") == "saved-token"
     if status == 401:
@@ -444,8 +452,10 @@ def test_passkey_register_and_sign_in_in_browser(page: Page, frontend_url: str, 
         }})
         page.add_init_script(f"window.backendUrl = 'http://localhost:{server.port}'")
         page.goto(frontend_url)
+        open_sync_card(page)
         page.evaluate("token => localStorage.setItem('asthma-auth-token', token)", token)
         page.reload()
+        open_sync_card(page)
         expect(page.locator("#sync-status-text")).to_have_text("Connected")
         page.locator("#passkey-details summary").click()
         expect(page.locator("#passkey-list-status")).to_have_text("No passkeys yet.")
@@ -508,6 +518,7 @@ def test_cancelled_passkey_sign_in_keeps_local_data(page: Page, frontend_url: st
         headers={"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "content-type"},
     ))
     page.goto(frontend_url)
+    open_sync_card(page)
     page.evaluate("localStorage.setItem('asthma-usage-entries', '[]')")
     page.locator("#passkey-sign-in").click()
     expect(page.locator("#toast")).to_contain_text("Could not sign in")
@@ -523,10 +534,12 @@ def test_sync_token_storage_in_localstorage(page: Page, frontend_url: str):
         }
     ))
     page.goto(frontend_url)
+    open_sync_card(page)
 
     # Clear any existing token
     page.evaluate("localStorage.removeItem('asthma-auth-token')")
     page.reload()
+    open_sync_card(page)
 
     # Verify no token initially
     has_token = page.evaluate("() => localStorage.getItem('asthma-auth-token') !== null")
@@ -539,6 +552,7 @@ def test_sync_token_storage_in_localstorage(page: Page, frontend_url: str):
     test_token = "test-token-123456789abcdef"
     page.evaluate(f"localStorage.setItem('asthma-auth-token', '{test_token}')")
     page.reload()
+    open_sync_card(page)
 
     # Verify token is stored
     stored_token = page.evaluate("localStorage.getItem('asthma-auth-token')")
@@ -582,9 +596,12 @@ def test_sync_token_flow_with_backend(page: Page, frontend_url: str, backend_url
 
     page.goto(frontend_url)
 
+    open_sync_card(page)
+
     # Clear any existing token from localStorage
     page.evaluate("localStorage.removeItem('asthma-auth-token')")
     page.reload()
+    open_sync_card(page)
 
     # Initially not configured
     expect(page.locator("#sync-status-text")).to_contain_text("Not configured")
@@ -660,10 +677,12 @@ def test_sync_token_persists_across_reload(page: Page, frontend_url: str, backen
     backend_base_url, _ = backend_url
     page.add_init_script(f"window.backendUrl = '{backend_base_url}';")
     page.goto(frontend_url)
+    open_sync_card(page)
 
     # Clear any existing token
     page.evaluate("localStorage.removeItem('asthma-auth-token')")
     page.reload()
+    open_sync_card(page)
 
     # Generate code via UI
     generate_btn = page.locator("#generate-code")
@@ -692,6 +711,7 @@ def test_sync_token_persists_across_reload(page: Page, frontend_url: str, backen
 
     # Reload the page
     page.reload()
+    open_sync_card(page)
 
     # After reload, should still show connected
     expect(page.locator("#sync-status-text")).to_contain_text("Connected")
@@ -704,10 +724,12 @@ def test_sync_invalid_code_shows_error(page: Page, frontend_url: str, backend_ur
     backend_base_url, _ = backend_url
     page.add_init_script(f"window.backendUrl = '{backend_base_url}';")
     page.goto(frontend_url)
+    open_sync_card(page)
 
     # Clear any existing token
     page.evaluate("localStorage.removeItem('asthma-auth-token')")
     page.reload()
+    open_sync_card(page)
 
     # Enter invalid code (6 characters)
     code_input = page.locator("#code-input")
@@ -734,10 +756,12 @@ def test_sync_to_cloud_functionality(page: Page, frontend_url: str, backend_url)
     backend_base_url, data_file = backend_url
     page.add_init_script(f"window.backendUrl = '{backend_base_url}';")
     page.goto(frontend_url)
+    open_sync_card(page)
 
     # Clear local storage
     page.evaluate("localStorage.clear()")
     page.reload()
+    open_sync_card(page)
 
     # Sync button should be hidden when not configured
     sync_btn = page.locator("#sync-to-cloud")
@@ -806,10 +830,12 @@ def test_sync_from_cloud_downloads_entries(page: Page, frontend_url: str, backen
     backend_base_url, _data_file = backend_url
     page.add_init_script(f"window.backendUrl = '{backend_base_url}';")
     page.goto(frontend_url)
+    open_sync_card(page)
 
     # Clear local storage
     page.evaluate("localStorage.clear()")
     page.reload()
+    open_sync_card(page)
 
     # Set up sync (generate code and token)
     generate_btn = page.locator("#generate-code")
@@ -849,6 +875,7 @@ def test_sync_from_cloud_downloads_entries(page: Page, frontend_url: str, backen
     # Clear local storage to simulate new device
     page.evaluate("localStorage.removeItem('asthma-usage-entries')")
     page.reload()
+    open_sync_card(page)
 
     # Verify no entries locally
     entries_before = page.locator(".entry")
@@ -881,6 +908,7 @@ def test_clear_local_data_removes_entries(page: Page, frontend_url: str, backend
     backend_base_url, data_file = backend_url
     page.add_init_script(f"window.backendUrl = '{backend_base_url}';")
     page.goto(frontend_url)
+    open_sync_card(page)
 
     page.evaluate("localStorage.clear()")
 
@@ -892,6 +920,7 @@ def test_clear_local_data_removes_entries(page: Page, frontend_url: str, backend
 
     page.evaluate(f"localStorage.setItem('asthma-auth-token', '{token}')")
     page.reload()
+    open_sync_card(page)
 
     # Save a couple of entries
     increment_btn = page.locator("#increment")
@@ -964,6 +993,7 @@ def test_work_events_sync_to_cloud_and_back(page: Page, frontend_url: str, backe
     _connect_with_injected_token(page, frontend_url, backend_url, "WORKSYNC")
     page.evaluate(f"localStorage.setItem('work-entries', JSON.stringify({_WORK_EVENT_JS}))")
     page.reload()
+    open_sync_card(page)
 
     page.locator("#sync-to-cloud").click()
     expect(page.locator("#toast")).to_contain_text("Synced", timeout=5000)
@@ -974,6 +1004,7 @@ def test_work_events_sync_to_cloud_and_back(page: Page, frontend_url: str, backe
     page.evaluate("localStorage.removeItem('work-entries')")
     page.evaluate("localStorage.removeItem('work-synced-ids')")
     page.reload()
+    open_sync_card(page)
     page.locator("#sync-from-cloud").click()
     expect(page.locator("#toast")).to_contain_text("Synced", timeout=5000)
 
@@ -986,6 +1017,7 @@ def test_clear_local_data_removes_work_entries(page: Page, frontend_url: str, ba
     _connect_with_injected_token(page, frontend_url, backend_url, "WORKCLR")
     page.evaluate(f"localStorage.setItem('work-entries', JSON.stringify({_WORK_EVENT_JS}))")
     page.reload()
+    open_sync_card(page)
 
     page.on("dialog", lambda dialog: dialog.accept())
     page.locator("#clear-local-data").click()
@@ -1157,6 +1189,7 @@ def test_marking_work_day_off_deletes_the_old_event_in_the_cloud(page: Page, fro
     row.click()
     page.locator("#work-hours-input").fill("7.5")
     page.locator("#work-save").click()
+    open_sync_card(page)
     page.locator("#sync-to-cloud").click()
     expect(page.locator("#toast")).to_contain_text("Synced", timeout=5000)
 
