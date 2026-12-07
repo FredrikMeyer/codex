@@ -4,7 +4,8 @@ import fcntl
 import os
 import sqlite3
 import tempfile
-from datetime import date
+from dataclasses import dataclass
+from datetime import date, timedelta
 from pathlib import Path
 
 SNAPSHOT_PREFIX = "codex-"
@@ -74,3 +75,40 @@ def backup_if_due(
         _write_snapshot(db_path, destination)
         prune_snapshots(directory, keep)
         return destination
+
+
+@dataclass(frozen=True)
+class BackupProblem:
+    code: str
+    message: str
+
+
+def _snapshot_day(path: Path) -> date | None:
+    stem = path.name.removeprefix(SNAPSHOT_PREFIX).removesuffix(SNAPSHOT_SUFFIX)
+    try:
+        return date.fromisoformat(stem)
+    except ValueError:
+        return None
+
+
+def backup_problems(directory: Path | None, today: date) -> tuple[BackupProblem, ...]:
+    """Describe what is wrong with the backups, or return nothing if they are healthy.
+
+    The newest snapshot may be from yesterday, because today's is created within
+    the hour after midnight UTC.
+    """
+    if directory is None:
+        return (BackupProblem("backup_not_configured", "Database backups are not configured"),)
+
+    days = [
+        day
+        for path in directory.glob(f"{SNAPSHOT_PREFIX}*{SNAPSHOT_SUFFIX}")
+        if (day := _snapshot_day(path))
+    ]
+    if not days:
+        return (BackupProblem("backup_missing", "No database backups found"),)
+
+    newest = max(days)
+    if newest < today - timedelta(days=1):
+        return (BackupProblem("backup_stale", f"No database backup since {newest.isoformat()}"),)
+    return ()

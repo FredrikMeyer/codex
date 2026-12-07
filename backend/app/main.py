@@ -5,6 +5,7 @@ import secrets
 import sqlite3
 import string
 from collections.abc import Callable
+from dataclasses import asdict
 from datetime import UTC, date, datetime
 from functools import wraps
 from pathlib import Path
@@ -44,7 +45,7 @@ from webauthn.helpers.structs import (
 )
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from .backup import DEFAULT_KEEP
+from .backup import DEFAULT_KEEP, backup_problems
 from .backup_scheduler import BackupScheduler
 from .migrate import migrate_json_to_sqlite, migrate_legacy_token_hashes
 from .repository import CodeRepository, LogRepository
@@ -1057,6 +1058,18 @@ def create_app(
     def health() -> Any:
         """Health check endpoint for monitoring and container health checks."""
         return jsonify({"status": "ok", "version": "0.1.0"})
+
+    @app.get("/status")
+    @require_auth()
+    def status() -> Any:
+        """Report server-side problems the signed-in user should know about."""
+        if backup_dir or app.config["PRODUCTION"]:
+            problems = backup_problems(
+                Path(backup_dir) if backup_dir else None, datetime.now(UTC).date()
+            )
+        else:
+            problems = ()
+        return jsonify({"ok": not problems, "problems": [asdict(p) for p in problems]})
 
     @app.get("/test-protected")
     @require_auth()

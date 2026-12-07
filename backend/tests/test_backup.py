@@ -7,7 +7,14 @@ from pathlib import Path
 
 import pytest
 
-from app.backup import LOCK_NAME, backup_if_due, prune_snapshots, snapshot_path
+from app.backup import (
+    LOCK_NAME,
+    BackupProblem,
+    backup_if_due,
+    backup_problems,
+    prune_snapshots,
+    snapshot_path,
+)
 from app.sqlite_storage import SqliteStorage
 
 TODAY = date(2026, 12, 7)
@@ -115,3 +122,53 @@ def test_prune_ignores_files_that_are_not_snapshots(backup_dir: Path) -> None:
 
     assert [p.name for p in removed] == ["codex-2026-12-01.db"]
     assert (backup_dir / "notes.txt").exists()
+
+
+def _touch_snapshot(directory: Path, day: date) -> None:
+    directory.mkdir(exist_ok=True)
+    snapshot_path(directory, day).write_text("")
+
+
+@pytest.mark.parametrize("newest_day", [date(2026, 12, 7), date(2026, 12, 6)])
+def test_no_problem_when_newest_snapshot_is_today_or_yesterday(
+    backup_dir: Path, newest_day: date
+) -> None:
+    _touch_snapshot(backup_dir, newest_day)
+
+    assert backup_problems(backup_dir, TODAY) == ()
+
+
+def test_reports_stale_backup_with_the_date_of_the_newest_one(backup_dir: Path) -> None:
+    _touch_snapshot(backup_dir, date(2026, 12, 1))
+    _touch_snapshot(backup_dir, date(2026, 12, 5))
+
+    assert backup_problems(backup_dir, TODAY) == (
+        BackupProblem("backup_stale", "No database backup since 2026-12-05"),
+    )
+
+
+@pytest.mark.parametrize("create_directory", [True, False])
+def test_reports_missing_backup_when_there_are_no_snapshots(
+    backup_dir: Path, create_directory: bool
+) -> None:
+    if create_directory:
+        backup_dir.mkdir()
+
+    assert backup_problems(backup_dir, TODAY) == (
+        BackupProblem("backup_missing", "No database backups found"),
+    )
+
+
+def test_reports_backups_not_configured_when_there_is_no_directory() -> None:
+    assert backup_problems(None, TODAY) == (
+        BackupProblem("backup_not_configured", "Database backups are not configured"),
+    )
+
+
+def test_ignores_files_that_are_not_dated_snapshots(backup_dir: Path) -> None:
+    backup_dir.mkdir()
+    (backup_dir / "codex-notes.db").write_text("")
+
+    assert backup_problems(backup_dir, TODAY) == (
+        BackupProblem("backup_missing", "No database backups found"),
+    )
