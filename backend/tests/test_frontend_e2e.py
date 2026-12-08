@@ -166,38 +166,48 @@ def test_frontend_loads(page: Page, frontend_url: str):
     expect(page.locator(".header-title")).to_contain_text("Asthma Medicine Tracker")
 
 
-def test_edit_ritalin_entry_to_zero_removes_only_that_entry(page: Page, frontend_url: str):
+@pytest.mark.parametrize(
+    ("medicine", "date_id", "increment_id", "save_id", "entries_id"),
+    [
+        ("asthma", "usage-date", "increment", "save", "entries"),
+        ("ritalin", "ritalin-date", "ritalin-increment", "ritalin-save", "ritalin-entries"),
+    ],
+)
+def test_edit_entry_to_zero_removes_only_that_entry(
+    page: Page, frontend_url: str, medicine: str, date_id: str, increment_id: str,
+    save_id: str, entries_id: str,
+):
     yesterday = (date.today() - timedelta(days=1)).isoformat()
     page.goto(frontend_url)
-    tab = page.locator('[data-tab="ritalin"]')
+    tab = page.locator(f'[data-tab="{medicine}"]')
     tab.click()
-    page.locator("#ritalin-date").fill(yesterday)
-    increment = page.locator("#ritalin-increment")
-    save = page.locator("#ritalin-save")
+    page.locator(f"#{date_id}").fill(yesterday)
+    increment = page.locator(f"#{increment_id}")
+    save = page.locator(f"#{save_id}")
     increment.click()
     increment.click()
     save.click()
     increment.click()
     save.click()
 
-    edits = page.locator("#ritalin-entries").get_by_role("button", name="Edit", exact=True)
+    edits = page.locator(f"#{entries_id}").get_by_role("button", name="Edit", exact=True)
     expect(edits).to_have_count(2)
-    count = page.locator("#edit-ritalin-count")
+    count = page.locator(f"#edit-{medicine}-count")
     for edit in edits.all():
         edit.click()
         if count.input_value() == "2":
             break
-        page.locator("#edit-ritalin-cancel").click()
+        page.locator(f"#edit-{medicine}-cancel").click()
     expect(count).to_have_value("2")
     count.fill("0")
-    page.locator("#edit-ritalin-save").click()
+    page.locator(f"#edit-{medicine}-save").click()
 
     expect(edits).to_have_count(1)
     page.reload()
     tab.click()
     expect(edits).to_have_count(1)
     edits.click()
-    expect(page.locator("#edit-ritalin-date")).to_have_value(yesterday)
+    expect(page.locator(f"#edit-{medicine}-date")).to_have_value(yesterday)
     expect(count).to_have_value("1")
 
 

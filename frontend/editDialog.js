@@ -51,29 +51,37 @@ export function initAsthmaEditDialog(getEntries, setEntries, onSaved) {
 
   editAsthmaSaveBtn.addEventListener('click', () => {
     if (!editingAsthmaEntry || !_getAsthmaEntries || !_setAsthmaEntries || !_onAsthmaSaved) return;
-    const newDate = editAsthmaDateEl.value;
-    const newTime = editAsthmaTimeEl.value || '12:00';
-    const newCount = Number(editAsthmaCountEl.value) || 1;
-    /** @type {UsageEvent} */
-    const updated = {
-      ...editingAsthmaEntry,
-      id: generateId(),
-      date: newDate,
-      timestamp: Temporal.PlainDateTime.from(`${newDate}T${newTime}:00`)
-        .toZonedDateTime(Temporal.Now.timeZoneId())
-        .toInstant()
-        .toString(),
-      type: editingAsthmaType,
-      count: newCount,
-      preventive: editingAsthmaPreventive
-    };
-    const newEntries = replaceEntry(_getAsthmaEntries(), editingAsthmaEntry.id, updated);
+    if (!editAsthmaCountEl.reportValidity()) return;
+
+    const oldId = editingAsthmaEntry.id;
+    const newCount = editAsthmaCountEl.valueAsNumber;
+    const entries = _getAsthmaEntries();
+    let newEntries;
+    if (newCount === 0) {
+      newEntries = entries.filter((entry) => entry.id !== oldId);
+    } else {
+      if (!editAsthmaDateEl.reportValidity() || !editAsthmaTimeEl.reportValidity()) return;
+      const newDate = editAsthmaDateEl.value;
+      const newTime = editAsthmaTimeEl.value || '12:00';
+      newEntries = replaceEntry(entries, oldId, {
+        ...editingAsthmaEntry,
+        id: generateId(),
+        date: newDate,
+        timestamp: Temporal.PlainDateTime.from(`${newDate}T${newTime}:00`)
+          .toZonedDateTime(Temporal.Now.timeZoneId())
+          .toInstant()
+          .toString(),
+        type: editingAsthmaType,
+        count: newCount,
+        preventive: editingAsthmaPreventive
+      });
+    }
     _setAsthmaEntries(newEntries);
     saveEntries(newEntries);
-    deleteEventsFromCloud([editingAsthmaEntry.id]);
+    deleteEventsFromCloud([oldId]);
     _onAsthmaSaved(newEntries);
     asthmaEditDialog.close();
-    toast('Entry updated');
+    toast(newCount === 0 ? 'Entry removed' : 'Entry updated');
   });
 
   editAsthmaCancelBtn.addEventListener('click', () => asthmaEditDialog.close());
