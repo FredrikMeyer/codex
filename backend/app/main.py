@@ -255,9 +255,6 @@ def create_app(
     code_repository = CodeRepository(app.config["DATA_FILE"], sqlite=sqlite)
     log_repository = LogRepository(app.config["DATA_FILE"], sqlite=sqlite)
 
-    # Migrate old log entries to the event format on startup (idempotent)
-    log_repository.migrate_logs_to_events()
-
     def require_auth() -> Callable:
         """Decorator to require token authentication."""
 
