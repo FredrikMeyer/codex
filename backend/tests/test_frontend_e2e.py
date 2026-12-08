@@ -6,15 +6,18 @@ Tests the actual HTML/JS/CSS in a real browser.
 import functools
 import http.server
 import os
+import secrets
 import socketserver
+import sqlite3
 import threading
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
 from playwright.sync_api import Page, expect
 
 from app.main import create_app
+from app.sqlite_storage import SqliteStorage
 
 
 class FrontendServer(threading.Thread):
@@ -90,6 +93,32 @@ class BackendServer(threading.Thread):
 def open_sync_card(page: Page) -> None:
     """Expand the collapsed-by-default Cloud Sync card."""
     page.locator("#sync-card > summary").click()
+
+def seed_signed_in_account(data_file: Path, code: str) -> str:
+    """Create an account directly in the backend's database and return a valid token for it."""
+    token = secrets.token_hex(32)
+    storage = SqliteStorage(data_file.with_suffix(".db"))
+    try:
+        now = datetime.now(UTC).isoformat()
+        storage.upsert_code({"code": code, "created_at": now})
+        storage.add_hashed_token(code, token, now)
+    finally:
+        storage.close()
+    return token
+
+
+def stored_work_events(data_file: Path, code: str) -> list:
+    storage = SqliteStorage(data_file.with_suffix(".db"))
+    try:
+        return list(storage.get_work_events(code))
+    finally:
+        storage.close()
+
+
+def stored_asthma_event_count(data_file: Path) -> int:
+    with sqlite3.connect(data_file.with_suffix(".db")) as conn:
+        return conn.execute("SELECT COUNT(*) FROM asthma_events").fetchone()[0]
+
 
 @pytest.fixture(scope="module")
 def frontend_url():
@@ -871,11 +900,8 @@ def test_sync_to_cloud_functionality(page: Page, frontend_url: str, backend_url)
     page.wait_for_timeout(2000)
 
     # Verify data was saved to backend
-    from app.storage import load_data
-    data = load_data(data_file)
-    events = data.get("events", [])
     # Should have 2 events synced
-    assert len(events) >= 2
+    assert stored_asthma_event_count(data_file) >= 2
 
 
 def test_sync_from_cloud_downloads_entries(page: Page, frontend_url: str, backend_url):
@@ -954,10 +980,6 @@ def test_sync_from_cloud_downloads_entries(page: Page, frontend_url: str, backen
 
 def test_clear_local_data_removes_entries(page: Page, frontend_url: str, backend_url):
     """Clear local data button wipes entries but keeps sync token."""
-    import secrets
-
-    from app.storage import load_data, save_data
-
     backend_base_url, data_file = backend_url
     page.add_init_script(f"window.backendUrl = '{backend_base_url}';")
     page.goto(frontend_url)
@@ -965,11 +987,8 @@ def test_clear_local_data_removes_entries(page: Page, frontend_url: str, backend
 
     page.evaluate("localStorage.clear()")
 
-    # Inject a code+token directly into the data file to avoid the rate-limited endpoint
-    token = secrets.token_hex(32)
-    data = load_data(data_file)
-    data.setdefault("codes", []).append({"code": "CLRTEST", "token": token})
-    save_data(data_file, data)
+    # Seed an account directly to avoid the rate-limited endpoint
+    token = seed_signed_in_account(data_file, "CLRTEST")
 
     page.evaluate(f"localStorage.setItem('asthma-auth-token', '{token}')")
     page.reload()
@@ -1020,19 +1039,12 @@ _WORK_EVENT_JS = (
 
 def _connect_with_injected_token(page: Page, frontend_url: str, backend_url, code: str) -> str:
     """Point the page at the test backend with a pre-issued token, avoiding the rate-limited endpoint."""
-    import secrets
-
-    from app.storage import load_data, save_data
-
     backend_base_url, data_file = backend_url
     page.add_init_script(f"window.backendUrl = '{backend_base_url}';")
     page.goto(frontend_url)
     page.evaluate("localStorage.clear()")
 
-    token = secrets.token_hex(32)
-    data = load_data(data_file)
-    data.setdefault("codes", []).append({"code": code, "token": token})
-    save_data(data_file, data)
+    token = seed_signed_in_account(data_file, code)
 
     page.evaluate(f"localStorage.setItem('asthma-auth-token', '{token}')")
     return token
@@ -1040,8 +1052,6 @@ def _connect_with_injected_token(page: Page, frontend_url: str, backend_url, cod
 
 def test_work_events_sync_to_cloud_and_back(page: Page, frontend_url: str, backend_url):
     """A locally logged work day uploads to the cloud and downloads onto a fresh device."""
-    from app.storage import load_data
-
     _, data_file = backend_url
     _connect_with_injected_token(page, frontend_url, backend_url, "WORKSYNC")
     page.evaluate(f"localStorage.setItem('work-entries', JSON.stringify({_WORK_EVENT_JS}))")
@@ -1051,7 +1061,7 @@ def test_work_events_sync_to_cloud_and_back(page: Page, frontend_url: str, backe
     page.locator("#sync-to-cloud").click()
     expect(page.locator("#toast")).to_contain_text("Synced", timeout=5000)
 
-    uploaded = [e["event"] for e in load_data(data_file).get("work_events", []) if e["code"] == "WORKSYNC"]
+    uploaded = stored_work_events(data_file, "WORKSYNC")
     assert [(e["id"], e["kind"], e["hours"]) for e in uploaded] == [("w1", "worked", 7.5)]
 
     page.evaluate("localStorage.removeItem('work-entries')")
@@ -1231,8 +1241,6 @@ def test_work_edit_of_a_past_day_is_timestamped_with_the_edit_time(page: Page, f
 
 def test_marking_work_day_off_deletes_the_old_event_in_the_cloud(page: Page, frontend_url: str, backend_url):
     """Replacing a synced day removes its previous event from the backend."""
-    from app.storage import load_data
-
     wednesday, _, _ = _previous_month_dates()
     _, data_file = backend_url
     _connect_with_injected_token(page, frontend_url, backend_url, "WORKDEL")
@@ -1252,7 +1260,7 @@ def test_marking_work_day_off_deletes_the_old_event_in_the_cloud(page: Page, fro
     page.locator("#sync-to-cloud").click()
     expect(page.locator("#toast")).to_contain_text("Synced", timeout=5000)
 
-    stored = [e["event"] for e in load_data(data_file).get("work_events", []) if e["code"] == "WORKDEL"]
+    stored = stored_work_events(data_file, "WORKDEL")
     assert [(e["date"], e["kind"], e["hours"]) for e in stored] == [(wednesday, "vacation", 0)]
 
 

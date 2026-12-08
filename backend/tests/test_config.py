@@ -13,11 +13,11 @@ from app.main import create_app
 
 
 @pytest.fixture()
-def clean_env(monkeypatch):
-    """Clean environment before each test."""
-    # Remove all config-related env vars
-    for key in ["ALLOWED_ORIGINS", "DATA_FILE", "ASTHMA_DATA_FILE", "PRODUCTION"]:
+def clean_env(tmp_path: Path, monkeypatch):
+    """Clean environment before each test, and keep relative default paths inside tmp_path."""
+    for key in ["ALLOWED_ORIGINS", "DATA_FILE", "ASTHMA_DATA_FILE", "DB_FILE", "PRODUCTION"]:
         monkeypatch.delenv(key, raising=False)
+    monkeypatch.chdir(tmp_path)
 
 
 def test_loads_allowed_origins_from_env(tmp_path: Path, monkeypatch, clean_env):
@@ -38,9 +38,9 @@ def test_defaults_to_wildcard_when_allowed_origins_not_set(tmp_path: Path, clean
     # This is checked by CORS behavior in test_cors.py
 
 
-def test_loads_data_file_from_env(monkeypatch, clean_env):
+def test_loads_data_file_from_env(tmp_path: Path, monkeypatch, clean_env):
     """App loads DATA_FILE from environment variable."""
-    test_path = "/custom/path/data.json"
+    test_path = str(tmp_path / "custom" / "data.json")
     monkeypatch.setenv("DATA_FILE", test_path)
 
     app = create_app()
@@ -50,7 +50,7 @@ def test_loads_data_file_from_env(monkeypatch, clean_env):
 
 def test_data_file_parameter_overrides_env(tmp_path: Path, monkeypatch, clean_env):
     """DATA_FILE parameter to create_app() overrides environment variable."""
-    monkeypatch.setenv("DATA_FILE", "/env/path/data.json")
+    monkeypatch.setenv("DATA_FILE", str(tmp_path / "env" / "data.json"))
     param_path = tmp_path / "param_data.json"
 
     app = create_app(data_file=param_path)
@@ -58,9 +58,9 @@ def test_data_file_parameter_overrides_env(tmp_path: Path, monkeypatch, clean_en
     assert app.config["DATA_FILE"] == param_path
 
 
-def test_falls_back_to_asthma_data_file_env(monkeypatch, clean_env):
+def test_falls_back_to_asthma_data_file_env(tmp_path: Path, monkeypatch, clean_env):
     """App falls back to ASTHMA_DATA_FILE if DATA_FILE not set."""
-    test_path = "/asthma/path/data.json"
+    test_path = str(tmp_path / "asthma" / "data.json")
     monkeypatch.setenv("ASTHMA_DATA_FILE", test_path)
 
     app = create_app()

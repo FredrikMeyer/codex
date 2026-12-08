@@ -87,15 +87,6 @@ def test_registration_rejects_response_for_another_challenge(tmp_path: Path) -> 
         assert client.post("/passkeys/register/verify", headers=headers, json=payload).status_code == 400
 
 
-def test_registration_unavailable_in_json_only_mode(tmp_path: Path) -> None:
-    app = create_app(tmp_path / "data.json")
-    with app.test_client() as client:
-        code = client.post("/generate-code").get_json()["code"]
-        token = client.post("/generate-token", json={"code": code}).get_json()["token"]
-        response = client.post("/passkeys/register/options", headers={"Authorization": f"Bearer {token}"})
-        assert response.status_code == 503
-
-
 def test_list_and_rename_are_account_scoped_and_survive_restart(tmp_path: Path) -> None:
     db = tmp_path / "data.db"
     data = tmp_path / "data.json"
