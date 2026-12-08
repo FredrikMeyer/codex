@@ -223,13 +223,18 @@ ritalinDateEl.value = typeof Temporal !== 'undefined'
 let ritalinEntries = loadRitalinEntries();
 let workEntries = loadWorkEntries();
 
+/**
+ * @param {RitalinEvent[]} events
+ * @param {string} date
+ */
+function sumRitalinForDate(events, date) {
+  return events.filter((e) => e.date === date).reduce((sum, e) => sum + e.count, 0);
+}
+
 /** @returns {void} */
 function updateRitalinCountForDate() {
   const date = formatDate(ritalinDateEl.value);
-  const total = ritalinEntries
-    .filter((e) => e.date === date)
-    .reduce((sum, e) => sum + e.count, 0);
-  ritalinCountEl.textContent = String(total);
+  ritalinCountEl.textContent = String(sumRitalinForDate(ritalinEntries, date));
 }
 
 ritalinDateEl.addEventListener('change', updateRitalinCountForDate);
@@ -282,13 +287,25 @@ renderRitalinAll(ritalinEntries);
 
 initAsthmaEditDialog(
   () => entries,
-  (e) => { entries = e; },
+  (updatedEntries) => {
+    const date = usageDate.value;
+    const previousTotal = sumForType(entries, date, selectedMedicineType);
+    const updatedTotal = sumForType(updatedEntries, date, selectedMedicineType);
+    entries = updatedEntries;
+    if (updatedTotal !== previousTotal) updateCount(updatedTotal);
+  },
   renderAll
 );
 
 initRitalinEditDialog(
   () => ritalinEntries,
-  (e) => { ritalinEntries = e; },
+  (updatedEntries) => {
+    const date = ritalinDateEl.value;
+    const previousTotal = sumRitalinForDate(ritalinEntries, date);
+    const updatedTotal = sumRitalinForDate(updatedEntries, date);
+    ritalinEntries = updatedEntries;
+    if (updatedTotal !== previousTotal) ritalinCountEl.textContent = String(updatedTotal);
+  },
   renderRitalinAll
 );
 

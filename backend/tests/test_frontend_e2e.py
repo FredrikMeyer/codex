@@ -167,15 +167,15 @@ def test_frontend_loads(page: Page, frontend_url: str):
 
 
 @pytest.mark.parametrize(
-    ("medicine", "date_id", "increment_id", "save_id", "entries_id"),
+    ("medicine", "date_id", "increment_id", "save_id", "entries_id", "counter_id"),
     [
-        ("asthma", "usage-date", "increment", "save", "entries"),
-        ("ritalin", "ritalin-date", "ritalin-increment", "ritalin-save", "ritalin-entries"),
+        ("asthma", "usage-date", "increment", "save", "entries", "count"),
+        ("ritalin", "ritalin-date", "ritalin-increment", "ritalin-save", "ritalin-entries", "ritalin-count"),
     ],
 )
 def test_edit_entry_to_zero_removes_only_that_entry(
     page: Page, frontend_url: str, medicine: str, date_id: str, increment_id: str,
-    save_id: str, entries_id: str,
+    save_id: str, entries_id: str, counter_id: str,
 ):
     yesterday = (date.today() - timedelta(days=1)).isoformat()
     page.goto(frontend_url)
@@ -190,6 +190,12 @@ def test_edit_entry_to_zero_removes_only_that_entry(
     increment.click()
     save.click()
 
+    # Reselect the date to load its saved total into the counter.
+    page.locator(f"#{date_id}").fill(date.today().isoformat())
+    page.locator(f"#{date_id}").fill(yesterday)
+    counter = page.locator(f"#{counter_id}")
+    expect(counter).to_have_text("3")
+
     edits = page.locator(f"#{entries_id}").get_by_role("button", name="Edit", exact=True)
     expect(edits).to_have_count(2)
     count = page.locator(f"#edit-{medicine}-count")
@@ -203,6 +209,7 @@ def test_edit_entry_to_zero_removes_only_that_entry(
     page.locator(f"#edit-{medicine}-save").click()
 
     expect(edits).to_have_count(1)
+    expect(counter).to_have_text("1")
     page.reload()
     tab.click()
     expect(edits).to_have_count(1)
