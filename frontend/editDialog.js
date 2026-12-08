@@ -3,15 +3,91 @@ import { saveEntries, saveRitalinEntries } from './storage.js';
 import { toast } from './ui.js';
 import { deleteEventsFromCloud, deleteRitalinEventsFromCloud } from './syncService.js';
 
-// --- Asthma edit dialog ---
-const asthmaEditDialog = /** @type {HTMLDialogElement} */ (document.getElementById('asthma-edit-dialog'));
-const editAsthmaDateEl = /** @type {HTMLInputElement} */ (document.getElementById('edit-asthma-date'));
-const editAsthmaTimeEl = /** @type {HTMLInputElement} */ (document.getElementById('edit-asthma-time'));
-const editAsthmaCountEl = /** @type {HTMLInputElement} */ (document.getElementById('edit-asthma-count'));
+/** @param {'asthma' | 'ritalin'} medicine */
+function getDoseEditControls(medicine) {
+  return {
+    dialog: /** @type {HTMLDialogElement} */ (document.getElementById(`${medicine}-edit-dialog`)),
+    date: /** @type {HTMLInputElement} */ (document.getElementById(`edit-${medicine}-date`)),
+    time: /** @type {HTMLInputElement} */ (document.getElementById(`edit-${medicine}-time`)),
+    count: /** @type {HTMLInputElement} */ (document.getElementById(`edit-${medicine}-count`)),
+    save: /** @type {HTMLButtonElement} */ (document.getElementById(`edit-${medicine}-save`)),
+    cancel: /** @type {HTMLButtonElement} */ (document.getElementById(`edit-${medicine}-cancel`))
+  };
+}
+
+/**
+ * @template {UsageEvent | RitalinEvent} T
+ * @param {ReturnType<typeof getDoseEditControls>} controls
+ * @param {object} handlers
+ * @param {() => T | null} handlers.getEditingEntry
+ * @param {() => T[]} handlers.getEntries
+ * @param {(entries: T[]) => void} handlers.setEntries
+ * @param {(entries: T[]) => void} handlers.persistEntries
+ * @param {(ids: string[]) => Promise<void>} handlers.deleteFromCloud
+ * @param {(entries: T[]) => void} handlers.onSaved
+ * @param {(entry: T) => T} [handlers.applyExtraFields]
+ */
+function bindDoseEditDialog(controls, handlers) {
+  const { dialog, date, time, count, save, cancel } = controls;
+  const {
+    getEditingEntry, getEntries, setEntries, persistEntries, deleteFromCloud, onSaved,
+    applyExtraFields = (entry) => entry
+  } = handlers;
+
+  save.addEventListener('click', () => {
+    const entry = getEditingEntry();
+    if (!entry || !count.reportValidity()) return;
+
+    const newCount = count.valueAsNumber;
+    const entries = getEntries();
+    let newEntries;
+    if (newCount === 0) {
+      newEntries = entries.filter((item) => item.id !== entry.id);
+    } else {
+      if (!date.reportValidity() || !time.reportValidity()) return;
+      const newDate = date.value;
+      const newTime = time.value || '12:00';
+      const updated = applyExtraFields({
+        ...entry,
+        id: generateId(),
+        date: newDate,
+        timestamp: Temporal.PlainDateTime.from(`${newDate}T${newTime}:00`)
+          .toZonedDateTime(Temporal.Now.timeZoneId())
+          .toInstant()
+          .toString(),
+        count: newCount
+      });
+      newEntries = replaceEntry(entries, entry.id, updated);
+    }
+
+    setEntries(newEntries);
+    persistEntries(newEntries);
+    deleteFromCloud([entry.id]);
+    onSaved(newEntries);
+    dialog.close();
+    toast(newCount === 0 ? 'Entry removed' : 'Entry updated');
+  });
+
+  cancel.addEventListener('click', () => dialog.close());
+}
+
+/**
+ * @param {ReturnType<typeof getDoseEditControls>} controls
+ * @param {UsageEvent | RitalinEvent} entry
+ */
+function openDoseEditDialog({ dialog, date, time, count }, entry) {
+  const localTime = Temporal.Instant.from(entry.timestamp)
+    .toZonedDateTimeISO(Temporal.Now.timeZoneId())
+    .toPlainTime();
+  date.value = entry.date;
+  time.value = localTime.toString().slice(0, 5);
+  count.value = String(entry.count);
+  dialog.showModal();
+}
+
+const asthmaControls = getDoseEditControls('asthma');
 const editAsthmaPreventiveBtn = /** @type {HTMLButtonElement} */ (document.getElementById('edit-asthma-preventive'));
 const editAsthmaTypeButtons = /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll('.edit-asthma-type'));
-const editAsthmaSaveBtn = /** @type {HTMLButtonElement} */ (document.getElementById('edit-asthma-save'));
-const editAsthmaCancelBtn = /** @type {HTMLButtonElement} */ (document.getElementById('edit-asthma-cancel'));
 
 /** @type {UsageEvent | null} */
 let editingAsthmaEntry = null;
@@ -19,24 +95,12 @@ let editingAsthmaPreventive = false;
 /** @type {MedicineType} */
 let editingAsthmaType = 'ventoline';
 
-/** @type {(() => UsageEvent[]) | undefined} */
-let _getAsthmaEntries;
-/** @type {((entries: UsageEvent[]) => void) | undefined} */
-let _setAsthmaEntries;
-/** @type {((entries: UsageEvent[]) => void) | undefined} */
-let _onAsthmaSaved;
-
 /**
  * @param {() => UsageEvent[]} getEntries
  * @param {(entries: UsageEvent[]) => void} setEntries
  * @param {(entries: UsageEvent[]) => void} onSaved
- * @returns {void}
  */
 export function initAsthmaEditDialog(getEntries, setEntries, onSaved) {
-  _getAsthmaEntries = getEntries;
-  _setAsthmaEntries = setEntries;
-  _onAsthmaSaved = onSaved;
-
   editAsthmaTypeButtons.forEach((btn) => {
     btn.addEventListener('click', () => {
       editingAsthmaType = /** @type {MedicineType} */ (btn.dataset['type'] || 'ventoline');
@@ -49,123 +113,54 @@ export function initAsthmaEditDialog(getEntries, setEntries, onSaved) {
     editAsthmaPreventiveBtn.classList.toggle('active', editingAsthmaPreventive);
   });
 
-  editAsthmaSaveBtn.addEventListener('click', () => {
-    if (!editingAsthmaEntry || !_getAsthmaEntries || !_setAsthmaEntries || !_onAsthmaSaved) return;
-    const newDate = editAsthmaDateEl.value;
-    const newTime = editAsthmaTimeEl.value || '12:00';
-    const newCount = Number(editAsthmaCountEl.value) || 1;
-    /** @type {UsageEvent} */
-    const updated = {
-      ...editingAsthmaEntry,
-      id: generateId(),
-      date: newDate,
-      timestamp: Temporal.PlainDateTime.from(`${newDate}T${newTime}:00`)
-        .toZonedDateTime(Temporal.Now.timeZoneId())
-        .toInstant()
-        .toString(),
+  bindDoseEditDialog(asthmaControls, {
+    getEditingEntry: () => editingAsthmaEntry,
+    getEntries,
+    setEntries,
+    persistEntries: saveEntries,
+    deleteFromCloud: deleteEventsFromCloud,
+    onSaved,
+    applyExtraFields: (entry) => ({
+      ...entry,
       type: editingAsthmaType,
-      count: newCount,
       preventive: editingAsthmaPreventive
-    };
-    const newEntries = replaceEntry(_getAsthmaEntries(), editingAsthmaEntry.id, updated);
-    _setAsthmaEntries(newEntries);
-    saveEntries(newEntries);
-    deleteEventsFromCloud([editingAsthmaEntry.id]);
-    _onAsthmaSaved(newEntries);
-    asthmaEditDialog.close();
-    toast('Entry updated');
+    })
   });
-
-  editAsthmaCancelBtn.addEventListener('click', () => asthmaEditDialog.close());
 }
 
-/**
- * @param {UsageEvent} entry
- * @returns {void}
- */
+/** @param {UsageEvent} entry */
 export function openAsthmaEditDialog(entry) {
   editingAsthmaEntry = entry;
   editingAsthmaPreventive = entry.preventive;
   editingAsthmaType = entry.type;
-  const localTime = Temporal.Instant.from(entry.timestamp)
-    .toZonedDateTimeISO(Temporal.Now.timeZoneId())
-    .toPlainTime();
-  editAsthmaDateEl.value = entry.date;
-  editAsthmaTimeEl.value = localTime.toString().slice(0, 5);
-  editAsthmaCountEl.value = String(entry.count);
   editAsthmaTypeButtons.forEach((btn) => btn.classList.toggle('active', btn.dataset['type'] === editingAsthmaType));
   editAsthmaPreventiveBtn.classList.toggle('active', editingAsthmaPreventive);
-  asthmaEditDialog.showModal();
+  openDoseEditDialog(asthmaControls, entry);
 }
 
-// --- Ritalin edit dialog ---
-const ritalinEditDialog = /** @type {HTMLDialogElement} */ (document.getElementById('ritalin-edit-dialog'));
-const editRitalinDateEl = /** @type {HTMLInputElement} */ (document.getElementById('edit-ritalin-date'));
-const editRitalinTimeEl = /** @type {HTMLInputElement} */ (document.getElementById('edit-ritalin-time'));
-const editRitalinCountEl = /** @type {HTMLInputElement} */ (document.getElementById('edit-ritalin-count'));
-const editRitalinSaveBtn = /** @type {HTMLButtonElement} */ (document.getElementById('edit-ritalin-save'));
-const editRitalinCancelBtn = /** @type {HTMLButtonElement} */ (document.getElementById('edit-ritalin-cancel'));
+const ritalinControls = getDoseEditControls('ritalin');
 
 /** @type {RitalinEvent | null} */
 let editingRitalinEntry = null;
-
-/** @type {(() => RitalinEvent[]) | undefined} */
-let _getRitalinEntries;
-/** @type {((entries: RitalinEvent[]) => void) | undefined} */
-let _setRitalinEntries;
-/** @type {((entries: RitalinEvent[]) => void) | undefined} */
-let _onRitalinSaved;
 
 /**
  * @param {() => RitalinEvent[]} getEntries
  * @param {(entries: RitalinEvent[]) => void} setEntries
  * @param {(entries: RitalinEvent[]) => void} onSaved
- * @returns {void}
  */
 export function initRitalinEditDialog(getEntries, setEntries, onSaved) {
-  _getRitalinEntries = getEntries;
-  _setRitalinEntries = setEntries;
-  _onRitalinSaved = onSaved;
-
-  editRitalinSaveBtn.addEventListener('click', () => {
-    if (!editingRitalinEntry || !_getRitalinEntries || !_setRitalinEntries || !_onRitalinSaved) return;
-    const newDate = editRitalinDateEl.value;
-    const newTime = editRitalinTimeEl.value || '12:00';
-    const newCount = Number(editRitalinCountEl.value) || 1;
-    /** @type {RitalinEvent} */
-    const updated = {
-      ...editingRitalinEntry,
-      id: generateId(),
-      date: newDate,
-      timestamp: Temporal.PlainDateTime.from(`${newDate}T${newTime}:00`)
-        .toZonedDateTime(Temporal.Now.timeZoneId())
-        .toInstant()
-        .toString(),
-      count: newCount
-    };
-    const newEntries = replaceEntry(_getRitalinEntries(), editingRitalinEntry.id, updated);
-    _setRitalinEntries(newEntries);
-    saveRitalinEntries(newEntries);
-    deleteRitalinEventsFromCloud([editingRitalinEntry.id]);
-    _onRitalinSaved(newEntries);
-    ritalinEditDialog.close();
-    toast('Entry updated');
+  bindDoseEditDialog(ritalinControls, {
+    getEditingEntry: () => editingRitalinEntry,
+    getEntries,
+    setEntries,
+    persistEntries: saveRitalinEntries,
+    deleteFromCloud: deleteRitalinEventsFromCloud,
+    onSaved
   });
-
-  editRitalinCancelBtn.addEventListener('click', () => ritalinEditDialog.close());
 }
 
-/**
- * @param {RitalinEvent} entry
- * @returns {void}
- */
+/** @param {RitalinEvent} entry */
 export function openRitalinEditDialog(entry) {
   editingRitalinEntry = entry;
-  const localTime = Temporal.Instant.from(entry.timestamp)
-    .toZonedDateTimeISO(Temporal.Now.timeZoneId())
-    .toPlainTime();
-  editRitalinDateEl.value = entry.date;
-  editRitalinTimeEl.value = localTime.toString().slice(0, 5);
-  editRitalinCountEl.value = String(entry.count);
-  ritalinEditDialog.showModal();
+  openDoseEditDialog(ritalinControls, entry);
 }
