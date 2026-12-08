@@ -329,6 +329,36 @@ def test_upsert_code_updates_existing_row(storage: SqliteStorage) -> None:
 
 # --- asthma events ---
 
+def test_record_login_sets_last_login_for_an_existing_code(storage: SqliteStorage) -> None:
+    storage.upsert_code({"code": "ABC123", "created_at": "2026-01-01T00:00:00+00:00"})
+
+    assert storage.record_login("ABC123", "2026-02-02T10:00:00+00:00") is True
+
+    (entry,) = storage.get_codes()
+    assert entry["last_login_at"] == "2026-02-02T10:00:00+00:00"
+    assert entry["created_at"] == "2026-01-01T00:00:00+00:00"
+
+
+def test_record_login_returns_false_for_an_unknown_code(storage: SqliteStorage) -> None:
+    assert storage.record_login("NOPE00", "2026-02-02T10:00:00+00:00") is False
+    assert storage.get_codes() == []
+
+
+def test_record_login_keeps_legacy_token_fields(storage: SqliteStorage) -> None:
+    storage.upsert_code({
+        "code": "ABC123",
+        "created_at": "2026-01-01T00:00:00+00:00",
+        "token": "legacy",
+        "token_generated_at": "2026-01-02T00:00:00+00:00",
+    })
+
+    storage.record_login("ABC123", "2026-02-02T10:00:00+00:00")
+
+    (entry,) = storage.get_codes()
+    assert entry["token"] == "legacy"
+    assert entry["token_generated_at"] == "2026-01-02T00:00:00+00:00"
+
+
 def test_get_events_returns_empty_for_unknown_code(storage: SqliteStorage) -> None:
     assert storage.get_events("NOBODY") == []
 

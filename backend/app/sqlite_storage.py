@@ -519,6 +519,12 @@ class SqliteStorage:
             self._conn.execute("INSERT INTO auth_tokens (token_hash, code, created_at) VALUES (?, ?, ?)", (digest, code, datetime.now(UTC).isoformat()))
             return token
 
+    def record_login(self, code: str, at: str) -> bool:
+        """Set a code's last login time; return False if the code does not exist."""
+        with self._lock, self._conn:
+            cursor = self._conn.execute("UPDATE codes SET last_login_at = ? WHERE code = ?", (at, code))
+            return cursor.rowcount > 0
+
     def upsert_code(self, entry: CodeEntry) -> None:
         """Insert or replace a code entry."""
         with self._lock:
