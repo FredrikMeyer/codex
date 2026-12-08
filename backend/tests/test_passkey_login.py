@@ -47,7 +47,7 @@ def test_passkey_login_issues_new_token_and_rejects_replay(tmp_path: Path) -> No
         for value in (old, token):
             assert client.get("/code", headers={"Authorization": f"Bearer {value}"}).get_json()["code"] == code
         assert client.post("/passkeys/login/verify", json=payload).status_code == 400
-        assert token not in data.read_text()
+        assert all(token.encode() not in path.read_bytes() for path in tmp_path.iterdir())
         with sqlite3.connect(db) as connection:
             assert connection.execute("SELECT COUNT(*) FROM auth_tokens WHERE token_hash = ?", (token,)).fetchone()[0] == 0
 
