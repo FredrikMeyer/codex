@@ -129,27 +129,35 @@ export function initRitalinEditDialog(getEntries, setEntries, onSaved) {
 
   editRitalinSaveBtn.addEventListener('click', () => {
     if (!editingRitalinEntry || !_getRitalinEntries || !_setRitalinEntries || !_onRitalinSaved) return;
-    const newDate = editRitalinDateEl.value;
-    const newTime = editRitalinTimeEl.value || '12:00';
-    const newCount = Number(editRitalinCountEl.value) || 1;
-    /** @type {RitalinEvent} */
-    const updated = {
-      ...editingRitalinEntry,
-      id: generateId(),
-      date: newDate,
-      timestamp: Temporal.PlainDateTime.from(`${newDate}T${newTime}:00`)
-        .toZonedDateTime(Temporal.Now.timeZoneId())
-        .toInstant()
-        .toString(),
-      count: newCount
-    };
-    const newEntries = replaceEntry(_getRitalinEntries(), editingRitalinEntry.id, updated);
+    if (!editRitalinCountEl.reportValidity()) return;
+
+    const oldId = editingRitalinEntry.id;
+    const newCount = editRitalinCountEl.valueAsNumber;
+    const entries = _getRitalinEntries();
+    let newEntries;
+    if (newCount === 0) {
+      newEntries = entries.filter((entry) => entry.id !== oldId);
+    } else {
+      if (!editRitalinDateEl.reportValidity() || !editRitalinTimeEl.reportValidity()) return;
+      const newDate = editRitalinDateEl.value;
+      const newTime = editRitalinTimeEl.value || '12:00';
+      newEntries = replaceEntry(entries, oldId, {
+        ...editingRitalinEntry,
+        id: generateId(),
+        date: newDate,
+        timestamp: Temporal.PlainDateTime.from(`${newDate}T${newTime}:00`)
+          .toZonedDateTime(Temporal.Now.timeZoneId())
+          .toInstant()
+          .toString(),
+        count: newCount
+      });
+    }
     _setRitalinEntries(newEntries);
     saveRitalinEntries(newEntries);
-    deleteRitalinEventsFromCloud([editingRitalinEntry.id]);
+    deleteRitalinEventsFromCloud([oldId]);
     _onRitalinSaved(newEntries);
     ritalinEditDialog.close();
-    toast('Entry updated');
+    toast(newCount === 0 ? 'Entry removed' : 'Entry updated');
   });
 
   editRitalinCancelBtn.addEventListener('click', () => ritalinEditDialog.close());

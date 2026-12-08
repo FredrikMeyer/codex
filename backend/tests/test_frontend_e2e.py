@@ -8,6 +8,7 @@ import http.server
 import os
 import socketserver
 import threading
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -163,6 +164,41 @@ def test_frontend_loads(page: Page, frontend_url: str):
 
     # Check that the main heading is present
     expect(page.locator(".header-title")).to_contain_text("Asthma Medicine Tracker")
+
+
+def test_edit_ritalin_entry_to_zero_removes_only_that_entry(page: Page, frontend_url: str):
+    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    page.goto(frontend_url)
+    tab = page.locator('[data-tab="ritalin"]')
+    tab.click()
+    page.locator("#ritalin-date").fill(yesterday)
+    increment = page.locator("#ritalin-increment")
+    save = page.locator("#ritalin-save")
+    increment.click()
+    increment.click()
+    save.click()
+    increment.click()
+    save.click()
+
+    edits = page.locator("#ritalin-entries").get_by_role("button", name="Edit", exact=True)
+    expect(edits).to_have_count(2)
+    count = page.locator("#edit-ritalin-count")
+    for edit in edits.all():
+        edit.click()
+        if count.input_value() == "2":
+            break
+        page.locator("#edit-ritalin-cancel").click()
+    expect(count).to_have_value("2")
+    count.fill("0")
+    page.locator("#edit-ritalin-save").click()
+
+    expect(edits).to_have_count(1)
+    page.reload()
+    tab.click()
+    expect(edits).to_have_count(1)
+    edits.click()
+    expect(page.locator("#edit-ritalin-date")).to_have_value(yesterday)
+    expect(count).to_have_value("1")
 
 
 def test_medicine_type_selector(page: Page, frontend_url: str):
