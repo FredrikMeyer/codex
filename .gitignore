@@ -10,3 +10,5 @@ garmindb.log
 .claude/
 .lsp/
 codex-*.db
+codex.db*
+/storage.json
