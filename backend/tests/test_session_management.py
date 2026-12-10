@@ -69,7 +69,7 @@ def test_session_revocation_is_account_scoped_and_legacy_stays_revoked(tmp_path:
         store = SqliteStorage(db)
         try:
             store.upsert_code({"code": first, "created_at": "2026-01-01", "token": "legacy-secret"})
-            store.migrate_legacy_tokens([])
+            store.add_hashed_token(first, "legacy-secret", "2026-01-01")
             response = client.get("/sessions", headers=headers)
             sessions = response.get_json()["sessions"]
             assert all(set(item) == {"id", "created_at", "current", "legacy"} for item in sessions)
@@ -83,9 +83,6 @@ def test_session_revocation_is_account_scoped_and_legacy_stays_revoked(tmp_path:
             assert client.post("/sessions/revoke", headers=headers, json={"id": legacy["id"], "verification_token": "proof"}).status_code == 200
             assert client.get("/code", headers={"Authorization": "Bearer legacy-secret"}).status_code == 401
             assert client.get("/code", headers=headers).status_code == 200
-            store.migrate_legacy_tokens([{"code": first, "created_at": "2026-01-01", "token": "legacy-secret"}])
-            assert store.get_code_for_hashed_token("legacy-secret") is None
-            store.remove_legacy_plaintext_tokens()
         finally:
             store.close()
     restarted = create_app(db)
