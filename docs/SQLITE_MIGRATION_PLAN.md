@@ -9,18 +9,20 @@ Replace the current JSON file storage (`storage.json`) with SQLite, while:
 
 ---
 
-## Current Architecture (after Steps 1–6)
+## Current Architecture (after Steps 1–8 and part of Step 9)
 
 ```
 main.py  ──► CodeRepository  ──► sqlite_storage.py  ──► codex.db
-              (codes management)    + dual-write to storage.py (JSON backup)
+              (codes management)
 
 main.py  ──► LogRepository   ──► sqlite_storage.py  ──► codex.db
-              (events, ritalin_events) + dual-write to storage.py (JSON backup)
+              (events, ritalin_events)
 ```
 
-Repositories read from SQLite (Step 6 complete). Both still dual-write to JSON as a live
-backup. `storage.py` will be removed in Step 9 once production is verified stable.
+Repositories read from and write to SQLite only; the JSON dual-write is gone. `create_app()`
+still runs the one-time JSON → SQLite migrations at start-up, so `storage.py`, `migrate.py`
+and `cleanup_tokens.py` remain until the rest of Step 9 is done. Without `DB_FILE`, the
+database defaults to the JSON data file's path with a `.db` suffix.
 
 ---
 
@@ -191,15 +193,18 @@ it avoids exposing server state. In production it also reports `backup_not_confi
 `BACKUP_DIR` is unset. The triangle is a `<details>` in the header, so the popover needs no JS.
 The title shrinks to 1.5rem below 600px so the triangle does not wrap it or shift the layout.
 
-### Step 9 — Contract: stop JSON writes, remove `storage.py`
+### Step 9 — Contract: stop JSON writes, remove `storage.py` (partly done)
 
 Once Step 7 is verified in production, in a follow-up commit:
-- Remove the `Path`/JSON arguments from `CodeRepository` and `LogRepository`
+- ✅ Remove the `Path`/JSON arguments from `CodeRepository` and `LogRepository`
+- ✅ Remove the one-time log-to-events migration
 - Delete `storage.py`, `migrate.py`'s JSON migration and `cleanup_tokens.py`
 - Remove `DATA_FILE` and `ASTHMA_DATA_FILE` from `create_app()` and the compose files
 - Remove the `migrate_json_to_sqlite` call from `create_app()` (migration is history)
 
-The JSON file on disk is kept as a static archive but is no longer written. ✅ Tests pass.
+The JSON file on disk is kept as a static archive but is no longer written. Rollback after
+this step loses writes made since the deploy, because they exist only in SQLite; restore from
+a snapshot in `data/backups/` if needed. ✅ Tests pass.
 
 ---
 
@@ -241,7 +246,7 @@ off-server copy.
 | Modify | `backend/app/repository.py` — add `CodeRepository` (JSON-backed) | ✅ Done |
 | Modify | `backend/app/main.py` — use `CodeRepository` | ✅ Done |
 | Modify | `backend/app/sqlite_storage.py` — add `get_code_for_token`, `validate_token` | ✅ Done |
-| Modify | `backend/app/repository.py` — dual-write JSON + SQLite | ✅ Done |
+| Modify | `backend/app/repository.py` — dual-write JSON + SQLite | ✅ Done (later removed in Step 9) |
 | Modify | `backend/docker-compose.yml` and `docker-compose.prod.yml` — add `DB_FILE` | ✅ Done |
 | Create | `backend/app/migrate.py` | ✅ Done |
 | Create | `backend/tests/test_migrate.py` | ✅ Done |
@@ -249,6 +254,7 @@ off-server copy.
 | Create | `backend/app/backup.py`, `backup_scheduler.py` and tests | ✅ Done (Step 7) |
 | Modify | `backend/app/main.py`, compose files: start scheduler, `BACKUP_DIR` | ✅ Done (Step 7) |
 | Create | `/status` endpoint, `backendStatus.js`, warning triangle | ✅ Done (Step 8) |
+| Modify | `backend/app/repository.py` — SQLite only | ✅ Done (Step 9) |
 | Delete | `backend/app/storage.py` | Step 9 |
 
 ---
