@@ -317,7 +317,7 @@ docker compose -f docker-compose.prod.yml up -d
 ```
 
 Do not back up with a plain `cp` of `codex.db` while the app runs: committed data can still be
-in the `-wal` file. See `docs/SQLITE_MIGRATION_PLAN.md`.
+in the `-wal` file. See `docs/archive/SQLITE_MIGRATION_PLAN.md`.
 
 ## Monitoring
 

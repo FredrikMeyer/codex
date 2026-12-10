@@ -44,7 +44,7 @@ Both commands prompt for the account's six-character code without echoing it; do
 
 Disabling requires that the account has a passkey and an active recovery-code set from which a code has been successfully redeemed since recovery-test tracking was added, with at least one code remaining. A test made before tracking was added is not recorded; testing another code consumes it. If the prerequisites aren't met, the command leaves the setting unchanged. Re-enabling lets anyone who knows the six-character code sign in again.
 
-The setting changes only the selected account. Existing sessions remain valid, and the code remains an internal account identifier. Do not roll back to an application version that ignores this setting or session revocations: it could re-enable code access or accept revoked tokens. See [the passkey management plan](../docs/passkey-management-recovery-plan.md) for the rollout context.
+The setting changes only the selected account. Existing sessions remain valid, and the code remains an internal account identifier. Do not roll back to an application version that ignores this setting or session revocations: it could re-enable code access or accept revoked tokens. See [the passkey management plan](../docs/archive/passkey-management-recovery-plan.md) for the rollout context.
 
 ## Project Structure
 

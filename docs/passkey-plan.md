@@ -1,6 +1,6 @@
 # Passkey rollout
 
-Passkey registration and sign-in, recovery codes, passkey management, and session revocation are implemented. The owner is the only user and has confirmed recovery-code sign-in works. Code-based sign-in has been disabled for the owner's account; an administrator can re-enable it. See [passkey management and recovery](passkey-management-recovery-plan.md) for implementation details and [backend administration](../backend/README.md#administer-six-character-code-sign-in) for the commands.
+Passkey registration and sign-in, recovery codes, passkey management, and session revocation are implemented. The owner is the only user and has confirmed recovery-code sign-in works. Code-based sign-in has been disabled for the owner's account; an administrator can re-enable it. See [passkey management and recovery](archive/passkey-management-recovery-plan.md) for implementation details and [backend administration](../backend/README.md#administer-six-character-code-sign-in) for the commands.
 
 ## Current design
 

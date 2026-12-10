@@ -74,7 +74,7 @@ Use **Expand, Migrate, Contract**:
 2. Migrate: switch callers over gradually
 3. Contract: remove the old thing
 
-The SQLite migration (`docs/SQLITE_MIGRATION_PLAN.md`) is the model: dual-write first, switch reads, then drop the old storage.
+The SQLite migration (`docs/archive/SQLITE_MIGRATION_PLAN.md`) is the model: dual-write first, switch reads, then drop the old storage.
 
 Key principles:
 - Add new fields or functions alongside old ones; remove the old ones last

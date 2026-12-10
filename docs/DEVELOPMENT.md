@@ -244,7 +244,7 @@ Typical development cycle:
 
 ## API Documentation
 
-See [README.md](README.md#api-endpoints) for API endpoint documentation.
+See [backend/README.md](../backend/README.md#api-endpoints) for API endpoint documentation.
 
 Test endpoints with curl:
 
