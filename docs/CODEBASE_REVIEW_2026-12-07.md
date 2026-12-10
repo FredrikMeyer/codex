@@ -1,6 +1,6 @@
 # Codebase Review – 2026-12-07 (updated 2026-12-10)
 
-The original review (2026-12-07) was a read-through of structure, `main.py`, `repository.py`, the SQLite migration plan, `IDEAS.md` and the UI review. This update re-checks every item against `main` as of 2026-12-10 by reading the code, `git log` and the production host. It is not a verified audit: the app was not exercised beyond the test suite (304 passed, 2 skipped on the last full run before #132) and the deploy checks below.
+The original review (2026-12-07) was a read-through of structure, `main.py`, `repository.py`, the SQLite migration plan, `IDEAS.md` and the UI review. This update re-checks every item against `main` as of 2026-12-10 by reading the code, `git log` and the production host. It is not a verified audit: the app was not exercised beyond the test suite (298 passed, 2 skipped on the last full run, which includes #132) and the deploy checks below.
 
 Status markers: ✅ done, 🟡 partly done, ⬜ open.
 
@@ -11,7 +11,7 @@ Status markers: ✅ done, 🟡 partly done, ⬜ open.
 - ✅ **Cloud sync card is collapsible** (#122).
 - ✅ **Flaky Playwright tests fixed** (#131). The cause was the test `FrontendServer`, not the app: a single-threaded server with a backlog of 5 dropped some of the browser's parallel module requests, so `app.js` never ran. It now uses `ThreadingHTTPServer`. The E2E file went from failing in about 4 of 7 runs to 12 clean runs in a row.
 - ✅ **New operator tooling:** `./host-info.sh` prints image revision, health and uptimes as JSON (documented in `CLAUDE.md` by #133).
-- 🟡 **Open PR at the time of writing:** #132 removes the last two unused legacy-token methods from `SqliteStorage`. (#133, which documents `host-info.sh`, has merged.)
+- ✅ **Last unused legacy-token methods removed** from `SqliteStorage` (#132), and `host-info.sh` is documented in `CLAUDE.md` (#133). No PRs from this work remain open.
 
 ## Cleanup
 
