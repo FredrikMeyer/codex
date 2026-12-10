@@ -163,6 +163,28 @@ server {
 }
 ```
 
+### Why `PRODUCTION=true` matters (ProxyFix)
+
+Behind nginx, Flask sees every request as coming from nginx (`127.0.0.1`). Rate limits are
+per client IP, so without help all users would share one limit.
+
+With `PRODUCTION=true`, `create_app()` wraps the app in Werkzeug's `ProxyFix`
+(`backend/app/main.py`), which reads the client address, protocol and host from the headers
+nginx sets:
+
+| Header | Meaning |
+|--------|---------|
+| `X-Forwarded-For` | Chain of client IPs; `ProxyFix` takes the real client from it, so each client gets its own rate limit |
+| `X-Forwarded-Proto` | Original scheme (`https`), so Flask knows the request was secure even though nginx talks plain HTTP to it |
+| `X-Forwarded-Host` | Original host name |
+
+`ProxyFix` is configured with `x_for=1, x_proto=1, x_host=1, x_prefix=1`: trust exactly **one**
+proxy (nginx). If another proxy sits in front, such as Cloudflare, `x_for` must be `2`;
+trusting too many hops lets clients forge their IP.
+
+nginx also adds security headers: `Strict-Transport-Security` (HTTPS for a year, including
+subdomains), `X-Frame-Options: SAMEORIGIN` and `X-Content-Type-Options: nosniff`.
+
 ## Updating the Application
 
 When you push new code to GitHub main, a new image is automatically built.
