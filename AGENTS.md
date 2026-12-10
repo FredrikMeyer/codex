@@ -11,3 +11,7 @@ Always keep `uv.lock` changes when they result from dependency sync, test, lint,
 ## PWA updates
 
 When changing frontend assets, increment the cache version in `frontend/service-worker.js` so installed PWAs receive the update.
+
+## Documentation changes
+
+Do not open a pull request for documentation-only changes (files under `docs/`, `README.md`, `CLAUDE.md`, `AGENTS.md`). Commit them directly to `main`, and push only after the owner says it is OK. Code changes still go through a pull request.
