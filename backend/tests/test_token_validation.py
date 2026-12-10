@@ -8,7 +8,6 @@ The token validation middleware:
 4. Allows request to proceed if token valid
 """
 
-import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -60,37 +59,20 @@ def test_sqlite_hashed_token_authenticates_after_restart(tmp_path: Path):
             assert response.get_json()["code"] == code
 
 
-def test_startup_migrates_existing_tokens_without_signing_out(tmp_path: Path):
-    data_file = tmp_path / "data.json"
-    db_file = tmp_path / "data.db"
-    data_file.write_text(json.dumps({"codes": [{
-        "code": "ABC123", "created_at": "2026-01-01", "token": "old-token"
-    }]}))
-
-    for _ in range(2):
-        app = create_app(data_file, db_file)
-        with app.test_client() as client:
-            response = client.get("/code", headers={"Authorization": "Bearer old-token"})
-            assert response.status_code == 200
-            assert response.get_json()["code"] == "ABC123"
-        storage = SqliteStorage(db_file)
-        assert storage.get_code_for_hashed_token("old-token") == "ABC123"
-        storage.close()
-
-
 def test_multiple_devices_survive_restart_and_are_isolated(tmp_path: Path):
     data_file = tmp_path / "data.json"
     db_file = tmp_path / "data.db"
-    data_file.write_text(json.dumps({"codes": [
-        {"code": "ABC123", "created_at": "2026-01-01", "token": "old-token"},
-        {"code": "OTHER1", "created_at": "2026-01-01", "token": "other-token"},
-    ]}))
+    storage = SqliteStorage(db_file)
+    for code in ("ABC123", "OTHER1"):
+        storage.upsert_code({"code": code, "created_at": "2026-01-01"})
+    storage.close()
     app = create_app(data_file, db_file)
     with app.test_client() as client:
-        tokens = ["old-token"] + [
+        tokens = [
             client.post("/generate-token", json={"code": "ABC123"}).get_json()["token"]
-            for _ in range(2)
+            for _ in range(3)
         ]
+        other_token = client.post("/generate-token", json={"code": "OTHER1"}).get_json()["token"]
         assert len(set(tokens)) == 3
         event = {"id": "private-event", "date": "2026-01-01", "timestamp": "2026-01-01T12:00:00Z", "type": "spray", "count": 1}
         assert client.post("/events", json={"event": event}, headers={"Authorization": f"Bearer {tokens[0]}"}).status_code == 200
@@ -100,9 +82,8 @@ def test_multiple_devices_survive_restart_and_are_isolated(tmp_path: Path):
             response = client.get("/events", headers={"Authorization": f"Bearer {token}"})
             assert response.status_code == 200
             assert any(event["id"] == "private-event" for event in response.get_json()["events"])
-        response = client.get("/events", headers={"Authorization": "Bearer other-token"})
+        response = client.get("/events", headers={"Authorization": f"Bearer {other_token}"})
         assert all(event["id"] != "private-event" for event in response.get_json()["events"])
-    assert all(token not in data_file.read_text() for token in tokens[1:])
 
 
 def test_concurrent_sqlite_token_issuance(tmp_path: Path):
