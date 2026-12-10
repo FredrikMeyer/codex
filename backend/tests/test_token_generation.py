@@ -7,12 +7,12 @@ The token generation flow:
 3. Token is stored and can be used for authentication
 """
 
+import sqlite3
 from pathlib import Path
 
 import pytest
 
 from app.main import create_app
-from app.storage import load_data
 
 
 @pytest.fixture()
@@ -81,57 +81,41 @@ def test_token_is_cryptographically_random(client):
     assert all(c in "0123456789abcdef" for c in token2)
 
 
-def test_token_is_persisted_with_code(client):
-    """Generated token is stored in data file with the code."""
-    test_client, data_file = client
-
-    # Generate code and token
+def test_token_authenticates_as_the_code_it_was_issued_for(client):
+    """A generated token is accepted and resolves back to its code."""
+    test_client, _data_file = client
     code = test_client.post("/generate-code").get_json()["code"]
     token = test_client.post("/generate-token", json={"code": code}).get_json()["token"]
 
-    # Check that token is stored
-    saved_data = load_data(data_file)
+    response = test_client.get("/code", headers={"Authorization": f"Bearer {token}"})
 
-    # Find the code entry
-    code_entry = next(entry for entry in saved_data["codes"] if entry["code"] == code)
-
-    # Token should be stored with the code
-    assert "token" in code_entry
-    assert code_entry["token"] == token
+    assert response.get_json() == {"code": code}
 
 
-def test_multiple_token_requests_return_same_token(client):
-    """Requesting a token multiple times with same code returns the same token."""
+def test_each_exchange_issues_a_distinct_valid_token(client):
+    """Exchanging the same code twice issues independent tokens, and both work."""
     test_client, _data_file = client
-
-    # Generate code
     code = test_client.post("/generate-code").get_json()["code"]
 
-    # Generate token first time
     token1 = test_client.post("/generate-token", json={"code": code}).get_json()["token"]
-
-    # Generate token second time with same code
     token2 = test_client.post("/generate-token", json={"code": code}).get_json()["token"]
 
-    # Should return the same token
-    assert token1 == token2
+    assert token1 != token2
+    for token in (token1, token2):
+        response = test_client.get("/code", headers={"Authorization": f"Bearer {token}"})
+        assert response.status_code == 200
 
 
-def test_token_generation_updates_timestamp(client):
-    """Token generation updates a timestamp."""
+def test_token_issue_time_is_recorded_with_a_timezone(client):
+    """Token issue time is stored as an ISO timestamp with a UTC offset."""
     test_client, data_file = client
-
-    # Generate code and token
     code = test_client.post("/generate-code").get_json()["code"]
     test_client.post("/generate-token", json={"code": code})
 
-    # Check timestamp exists
-    saved_data = load_data(data_file)
-    code_entry = next(entry for entry in saved_data["codes"] if entry["code"] == code)
+    with sqlite3.connect(data_file.with_suffix(".db")) as conn:
+        (created_at,) = conn.execute("SELECT created_at FROM auth_tokens WHERE code = ?", (code,)).fetchone()
 
-    assert "token_generated_at" in code_entry
-    # ISO format with timezone offset
-    assert code_entry["token_generated_at"].endswith("+00:00") or code_entry["token_generated_at"].endswith("Z")
+    assert created_at.endswith(("+00:00", "Z"))
 
 
 def test_existing_endpoints_still_work(client):

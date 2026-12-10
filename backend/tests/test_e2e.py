@@ -164,13 +164,13 @@ def test_e2e_token_generation_flow(server_url):
     assert len(token) >= 32
     assert all(c in "0123456789abcdef" for c in token)
 
-    # Step 3: Requesting token again with same code returns same token
+    # Step 3: Requesting a token again with the same code issues an independent token
     token_response2 = requests.post(
         f"{server_url}/generate-token",
         json={"code": code}
     )
     assert token_response2.status_code == 200
-    assert token_response2.json()["token"] == token
+    assert token_response2.json()["token"] != token
 
 
 def test_e2e_complete_token_auth_workflow(server_url):

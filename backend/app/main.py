@@ -230,17 +230,19 @@ def create_app(
         response.headers["Retry-After"] = str(retry_after)
         return response, 429
 
-    # Create SQLite storage if configured (dual-write alongside JSON)
-    resolved_db_file = db_file or os.environ.get("DB_FILE")
-    sqlite = SqliteStorage(resolved_db_file) if resolved_db_file else None
+    # SQLite is the primary store; without DB_FILE it sits beside the JSON data file
+    resolved_db_file = (
+        db_file or os.environ.get("DB_FILE") or app.config["DATA_FILE"].with_suffix(".db")
+    )
+    Path(resolved_db_file).parent.mkdir(parents=True, exist_ok=True)
+    sqlite = SqliteStorage(resolved_db_file)
 
     # Migrate historical JSON data into SQLite before serving any requests
-    if sqlite:
-        migrate_json_to_sqlite(app.config["DATA_FILE"], sqlite)
-        migrate_legacy_token_hashes(app.config["DATA_FILE"], sqlite)
+    migrate_json_to_sqlite(app.config["DATA_FILE"], sqlite)
+    migrate_legacy_token_hashes(app.config["DATA_FILE"], sqlite)
 
     backup_dir = os.environ.get("BACKUP_DIR")
-    if sqlite and resolved_db_file and backup_dir:
+    if backup_dir:
         scheduler = BackupScheduler(
             Path(resolved_db_file),
             Path(backup_dir),
