@@ -406,6 +406,12 @@ def capture(
             state="visible", timeout=READY_TIMEOUT_MS
         )
 
+        # The app switches tab on start-up and CSS transitions fade the change; capturing mid-fade
+        # shows the previous tab as still selected.
+        page.wait_for_function(
+            "() => document.getAnimations().length === 0", timeout=READY_TIMEOUT_MS
+        )
+
         path = out_dir / f"{scenario.name}-{viewport}.png"
         page.screenshot(path=path, full_page=full_page and scenario.full_page)
         return path
