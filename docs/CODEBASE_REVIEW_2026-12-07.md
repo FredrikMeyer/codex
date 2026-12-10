@@ -11,7 +11,7 @@ Status markers: ✅ done, 🟡 partly done, ⬜ open.
 - ✅ **Cloud sync card is collapsible** (#122).
 - ✅ **Flaky Playwright tests fixed** (#131). The cause was the test `FrontendServer`, not the app: a single-threaded server with a backlog of 5 dropped some of the browser's parallel module requests, so `app.js` never ran. It now uses `ThreadingHTTPServer`. The E2E file went from failing in about 4 of 7 runs to 12 clean runs in a row.
 - ✅ **New operator tooling:** `./host-info.sh` prints image revision, health and uptimes as JSON (documented in `CLAUDE.md` by #133).
-- 🟡 **Open PRs at the time of writing:** #132 removes the last two unused legacy-token methods from `SqliteStorage`; #133 documents `host-info.sh`.
+- 🟡 **Open PR at the time of writing:** #132 removes the last two unused legacy-token methods from `SqliteStorage`. (#133, which documents `host-info.sh`, has merged.)
 
 ## Cleanup
 
