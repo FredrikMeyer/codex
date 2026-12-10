@@ -7,7 +7,6 @@ import functools
 import http.server
 import os
 import secrets
-import socketserver
 import sqlite3
 import threading
 from datetime import UTC, date, datetime, timedelta
@@ -18,6 +17,16 @@ from playwright.sync_api import Page, expect
 
 from app.main import create_app
 from app.sqlite_storage import SqliteStorage
+
+
+class ParallelHTTPServer(http.server.ThreadingHTTPServer):
+    """Serve concurrent requests with a deep backlog.
+
+    The browser fetches the app's ES modules in parallel; a single-threaded server with
+    the default backlog of 5 resets some of those connections, so `app.js` never runs.
+    """
+
+    request_queue_size = 128
 
 
 class FrontendServer(threading.Thread):
@@ -36,8 +45,7 @@ class FrontendServer(threading.Thread):
             http.server.SimpleHTTPRequestHandler,
             directory=str(self.frontend_dir),
         )
-        socketserver.TCPServer.allow_reuse_address = True
-        self.httpd = socketserver.TCPServer(("127.0.0.1", 0), handler)
+        self.httpd = ParallelHTTPServer(("127.0.0.1", 0), handler)
         self.port = self.httpd.server_address[1]
         self._server_ready.set()
         self.httpd.serve_forever()
