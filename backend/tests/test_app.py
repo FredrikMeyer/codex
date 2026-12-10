@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from app.main import create_app
-from app.storage import load_data
+from app.sqlite_storage import SqliteStorage
 
 
 @pytest.fixture()
@@ -15,6 +15,14 @@ def client(tmp_path: Path):
         yield client, data_file
 
 
+def _stored_codes(data_file: Path):
+    storage = SqliteStorage(data_file.with_suffix(".db"))
+    try:
+        return storage.get_codes()
+    finally:
+        storage.close()
+
+
 def test_generate_code_creates_and_persists_code(client):
     test_client, data_file = client
     response = test_client.post("/generate-code")
@@ -24,8 +32,7 @@ def test_generate_code_creates_and_persists_code(client):
     assert "code" in body
     assert len(body["code"]) == 6
 
-    saved_data = load_data(data_file)
-    assert any(entry["code"] == body["code"] for entry in saved_data["codes"])
+    assert any(entry["code"] == body["code"] for entry in _stored_codes(data_file))
 
 
 def test_login_accepts_valid_code_and_rejects_invalid(client):
@@ -34,8 +41,8 @@ def test_login_accepts_valid_code_and_rejects_invalid(client):
 
     ok_response = test_client.post("/login", json={"code": generated})
     assert ok_response.status_code == 200
-    saved = load_data(data_file)
-    assert any(entry.get("last_login_at") for entry in saved["codes"])
+    (entry,) = _stored_codes(data_file)
+    assert entry["last_login_at"] is not None
 
     bad_response = test_client.post("/login", json={"code": "ZZZZ"})
     assert bad_response.status_code == 400

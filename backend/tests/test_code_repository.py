@@ -1,21 +1,18 @@
 """
 Tests for CodeRepository.
 
-Uses a temporary JSON file so each test gets a clean slate,
-consistent with the existing LogRepository tests.
+Each test gets a fresh in-memory SQLite database.
 """
-
-from pathlib import Path
 
 import pytest
 
 from app.repository import CodeRepository
+from app.sqlite_storage import SqliteStorage
 
 
 @pytest.fixture()
-def repo(tmp_path: Path) -> CodeRepository:
-    from app.sqlite_storage import SqliteStorage
-    return CodeRepository(tmp_path / "data.json", sqlite=SqliteStorage(":memory:"))
+def repo() -> CodeRepository:
+    return CodeRepository(SqliteStorage(":memory:"))
 
 
 # --- create_code ---

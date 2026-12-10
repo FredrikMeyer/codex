@@ -252,11 +252,8 @@ def create_app(
         app.extensions["backup_scheduler"] = scheduler
 
     # Create repositories for data access
-    code_repository = CodeRepository(app.config["DATA_FILE"], sqlite=sqlite)
-    log_repository = LogRepository(app.config["DATA_FILE"], sqlite=sqlite)
-
-    # Migrate old log entries to the event format on startup (idempotent)
-    log_repository.migrate_logs_to_events()
+    code_repository = CodeRepository(sqlite)
+    log_repository = LogRepository(sqlite)
 
     def require_auth() -> Callable:
         """Decorator to require token authentication."""

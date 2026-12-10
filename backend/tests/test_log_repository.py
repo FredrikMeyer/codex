@@ -1,12 +1,9 @@
 """
-Tests that repositories dual-write to SQLite when a SqliteStorage is provided.
+Tests that repositories persist to SQLite.
 
-Each test uses a temporary JSON file and an in-memory SQLite database,
-performing an operation via the repository and then asserting that
-the same data is readable from SqliteStorage.
+Each test uses an in-memory SQLite database, performs an operation via the
+repository and then asserts that the same data is readable from SqliteStorage.
 """
-
-from pathlib import Path
 
 import pytest
 
@@ -20,16 +17,16 @@ def sqlite() -> SqliteStorage:
 
 
 @pytest.fixture()
-def code_repo(tmp_path: Path, sqlite: SqliteStorage) -> CodeRepository:
-    return CodeRepository(tmp_path / "data.json", sqlite=sqlite)
+def code_repo(sqlite: SqliteStorage) -> CodeRepository:
+    return CodeRepository(sqlite)
 
 
 @pytest.fixture()
-def log_repo(tmp_path: Path, sqlite: SqliteStorage) -> LogRepository:
-    return LogRepository(tmp_path / "data.json", sqlite=sqlite)
+def log_repo(sqlite: SqliteStorage) -> LogRepository:
+    return LogRepository(sqlite)
 
 
-# --- CodeRepository dual-write ---
+# --- CodeRepository ---
 
 def test_create_code_writes_to_sqlite(code_repo: CodeRepository, sqlite: SqliteStorage) -> None:
     code_repo.create_code("ABC123")
@@ -83,7 +80,7 @@ def test_repository_rejects_conflicting_token_ownership(code_repo: CodeRepositor
     assert code_repo.get_code_for_token(legacy) is None
 
 
-# --- LogRepository dual-write ---
+# --- LogRepository ---
 
 def _asthma_event(id: str = "evt-1") -> dict:
     return {
@@ -158,7 +155,7 @@ def _work_event(id: str = "work-1") -> dict:
     }
 
 
-def test_save_work_event_writes_to_json_and_sqlite(log_repo: LogRepository, sqlite: SqliteStorage) -> None:
+def test_save_work_event_writes_to_sqlite(log_repo: LogRepository, sqlite: SqliteStorage) -> None:
     log_repo.save_work_event("ABC123", _work_event())
     assert [e["id"] for e in sqlite.get_work_events("ABC123")] == ["work-1"]
     assert [e["id"] for e in log_repo.get_work_events("ABC123")] == ["work-1"]
@@ -187,10 +184,3 @@ def test_delete_work_events_removes_from_sqlite(log_repo: LogRepository, sqlite:
     log_repo.save_work_events_batch("ABC123", [_work_event("w1"), _work_event("w2")])
     log_repo.delete_work_events("ABC123", ["w1"])
     assert [e["id"] for e in sqlite.get_work_events("ABC123")] == ["w2"]
-
-
-def test_work_events_work_without_sqlite(tmp_path: Path) -> None:
-    repo = LogRepository(tmp_path / "data.json")
-    repo.save_work_events_batch("ABC123", [_work_event("w1"), _work_event("w2")])
-    repo.delete_work_events("ABC123", ["w1"])
-    assert [e["id"] for e in repo.get_work_events("ABC123")] == ["w2"]
