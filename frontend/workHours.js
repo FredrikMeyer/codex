@@ -155,7 +155,8 @@ export function monthSummary(events, year, month, today) {
       weekday: weekdayOf(date),
       calendar: calendarKind(date, holidays),
       holidayName: holidays.get(date) ?? null,
-      entry: entries.get(date) ?? null
+      entry: entries.get(date) ?? null,
+      isToday: date === today
     };
   });
   const totalHours = roundToTwoDecimals(days.reduce((sum, day) => sum + (day.entry?.hours ?? 0), 0));

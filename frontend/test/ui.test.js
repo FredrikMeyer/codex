@@ -102,3 +102,22 @@ test('buildWorkMonthHtml shows total and target hours with two-decimal precision
   assert.ok(html.includes('3.75 h'));
   assert.ok(html.includes('7.5 h target'));
 });
+
+test('buildWorkMonthHtml highlights only today and exposes it to assistive technology', () => {
+  const html = buildWorkMonthHtml(monthSummary([], 2026, 12, '2026-12-10'));
+  assert.ok(rowFor(html, '2026-12-10').includes('class="work-day workday today"'));
+  assert.ok(rowFor(html, '2026-12-10').includes('aria-current="date"'));
+  assert.equal(html.split('today').length - 1, 1);
+  assert.equal(html.split('aria-current').length - 1, 1);
+});
+
+test('buildWorkMonthHtml keeps the weekend styling when today is a Saturday', () => {
+  const html = buildWorkMonthHtml(monthSummary([], 2026, 12, '2026-12-05'));
+  assert.ok(rowFor(html, '2026-12-05').includes('class="work-day weekend today"'));
+});
+
+test('buildWorkMonthHtml highlights nothing when the viewed month does not contain today', () => {
+  const html = buildWorkMonthHtml(monthSummary([], 2026, 11, '2026-12-10'));
+  assert.equal(html.includes('today'), false);
+  assert.equal(html.includes('aria-current'), false);
+});

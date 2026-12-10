@@ -181,3 +181,20 @@ test('monthSummary lists one row per day with calendar kind and holiday name', (
 test('monthSummary handles a 28-day February', () => {
   assert.equal(monthSummary([], 2027, 2, '2027-03-01').days.length, 28);
 });
+
+test('monthSummary marks only the day that is today', () => {
+  const todays = monthSummary([], 2026, 12, '2026-12-10').days.filter((day) => day.isToday);
+  assert.deepEqual(todays.map((day) => day.date), ['2026-12-10']);
+});
+
+test('monthSummary marks no day as today when viewing another month', () => {
+  assert.equal(monthSummary([], 2026, 11, '2026-12-10').days.some((day) => day.isToday), false);
+  assert.equal(monthSummary([], 2027, 1, '2026-12-10').days.some((day) => day.isToday), false);
+});
+
+test('monthSummary marks today even on a weekend or with hours logged', () => {
+  const saturday = monthSummary([], 2026, 12, '2026-12-05').days.find((day) => day.isToday);
+  assert.equal(saturday?.calendar, 'weekend');
+  const logged = monthSummary([worked('2026-12-10')], 2026, 12, '2026-12-10').days.find((day) => day.isToday);
+  assert.equal(logged?.entry?.hours, 7.5);
+});

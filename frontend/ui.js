@@ -245,7 +245,8 @@ export function buildWorkMonthHtml(summary) {
   const balanceHtml = balance === null
     ? ''
     : `<span class="work-balance ${balance > 0 ? 'positive' : balance < 0 ? 'negative' : 'even'}">${formatBalance(balance)}</span>`;
-  const rows = days.map((day) => `<button type="button" class="work-day ${day.calendar}" data-date="${day.date}">`
+  const rows = days.map((day) => `<button type="button" class="work-day ${day.calendar}${day.isToday ? ' today' : ''}"`
+    + `${day.isToday ? ' aria-current="date"' : ''} data-date="${day.date}">`
     + `<span class="work-date">${WEEKDAY_NAMES[day.weekday]} ${Number(day.date.slice(8))}</span>`
     + `<span class="work-detail">${describeWorkDay(day)}</span></button>`);
   return `<div class="work-summary">`
