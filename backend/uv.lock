@@ -21,16 +21,16 @@ dependencies = [
     { name = "flask-limiter" },
     { name = "gunicorn" },
     { name = "pydantic" },
-    { name = "pytest" },
-    { name = "pytest-cov" },
-    { name = "pytest-playwright" },
     { name = "python-dotenv" },
-    { name = "requests" },
     { name = "webauthn" },
 ]
 
 [package.dev-dependencies]
 dev = [
+    { name = "pytest" },
+    { name = "pytest-cov" },
+    { name = "pytest-playwright" },
+    { name = "requests" },
     { name = "ruff" },
     { name = "ty" },
 ]
@@ -42,16 +42,16 @@ requires-dist = [
     { name = "flask-limiter", specifier = ">=4.1.1" },
     { name = "gunicorn", specifier = ">=27.0.1" },
     { name = "pydantic", specifier = ">=2.14.4" },
-    { name = "pytest", specifier = "==9.2.0" },
-    { name = "pytest-cov", specifier = ">=7.1.0" },
-    { name = "pytest-playwright", specifier = ">=0.9.0" },
     { name = "python-dotenv", specifier = ">=1.2.4" },
-    { name = "requests", specifier = ">=2.34.2" },
     { name = "webauthn", specifier = ">=3.0.1" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "pytest", specifier = "==9.2.0" },
+    { name = "pytest-cov", specifier = ">=7.1.0" },
+    { name = "pytest-playwright", specifier = ">=0.9.0" },
+    { name = "requests", specifier = ">=2.34.2" },
     { name = "ruff", specifier = ">=0.17.6" },
     { name = "ty", specifier = ">=1.0.0" },
 ]
