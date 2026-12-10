@@ -58,8 +58,7 @@ def test_last_passkey_requires_verified_recovery_with_unused_codes(tmp_path: Pat
 
 def test_session_revocation_is_account_scoped_and_legacy_stays_revoked(tmp_path: Path) -> None:
     db = tmp_path / "data.db"
-    data = tmp_path / "data.json"
-    app = create_app(data, db)
+    app = create_app(db)
     with app.test_client() as client:
         first = client.post("/generate-code").get_json()["code"]
         second = client.post("/generate-code").get_json()["code"]
@@ -89,7 +88,7 @@ def test_session_revocation_is_account_scoped_and_legacy_stays_revoked(tmp_path:
             store.remove_legacy_plaintext_tokens()
         finally:
             store.close()
-    restarted = create_app(data, db)
+    restarted = create_app(db)
     with restarted.test_client() as client:
         assert client.get("/code", headers={"Authorization": "Bearer legacy-secret"}).status_code == 401
         assert client.get("/code", headers=headers).status_code == 200

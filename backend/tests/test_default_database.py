@@ -1,4 +1,4 @@
-"""SQLite is always the primary store; with no database configured it sits beside the data file."""
+"""SQLite is always the primary store; its location is the argument, then DB_FILE, then a default."""
 
 from pathlib import Path
 
@@ -22,43 +22,50 @@ def _stored_codes(db_file: Path) -> list[str]:
 
 
 @pytest.fixture(autouse=True)
-def no_database_env(monkeypatch: pytest.MonkeyPatch) -> None:
+def no_database_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.delenv("DB_FILE", raising=False)
+    monkeypatch.chdir(tmp_path)
 
 
-def test_database_defaults_to_a_file_beside_the_data_file(tmp_path: Path) -> None:
-    app = create_app(tmp_path / "data.json")
+def test_database_defaults_to_backend_data_codex_db(tmp_path: Path) -> None:
+    code = _generate_code(create_app())
 
-    code = _generate_code(app)
-
-    assert _stored_codes(tmp_path / "data.db") == [code]
+    assert _stored_codes(tmp_path / "backend" / "data" / "codex.db") == [code]
 
 
-def test_explicit_db_file_wins_over_the_derived_one(tmp_path: Path) -> None:
-    app = create_app(tmp_path / "data.json", tmp_path / "chosen.db")
-
-    code = _generate_code(app)
+def test_explicit_db_file_is_used(tmp_path: Path) -> None:
+    code = _generate_code(create_app(tmp_path / "chosen.db"))
 
     assert _stored_codes(tmp_path / "chosen.db") == [code]
-    assert not (tmp_path / "data.db").exists()
+    assert not (tmp_path / "backend").exists()
 
 
-def test_db_file_environment_variable_wins_over_the_derived_one(
+def test_db_file_environment_variable_is_used(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("DB_FILE", str(tmp_path / "from-env.db"))
-    app = create_app(tmp_path / "data.json")
 
-    code = _generate_code(app)
+    code = _generate_code(create_app())
 
     assert _stored_codes(tmp_path / "from-env.db") == [code]
-    assert not (tmp_path / "data.db").exists()
+    assert not (tmp_path / "backend").exists()
 
 
-def test_data_persists_across_restarts_without_an_explicit_database(tmp_path: Path) -> None:
-    data_file = tmp_path / "data.json"
-    code = _generate_code(create_app(data_file))
+def test_explicit_db_file_wins_over_the_environment_variable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DB_FILE", str(tmp_path / "from-env.db"))
 
-    with create_app(data_file).test_client() as client:
+    code = _generate_code(create_app(tmp_path / "chosen.db"))
+
+    assert _stored_codes(tmp_path / "chosen.db") == [code]
+    assert not (tmp_path / "from-env.db").exists()
+
+
+def test_data_persists_across_restarts(tmp_path: Path) -> None:
+    db_file = tmp_path / "data.db"
+    code = _generate_code(create_app(db_file))
+
+    with create_app(db_file).test_client() as client:
         token = client.post("/generate-token", json={"code": code}).get_json()["token"]
         assert client.get("/code", headers={"Authorization": f"Bearer {token}"}).status_code == 200

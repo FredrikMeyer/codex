@@ -18,11 +18,11 @@ from app.main import create_app
 @pytest.fixture()
 def client(tmp_path: Path):
     """Create test client with temporary data file."""
-    data_file = tmp_path / "data.json"
-    app = create_app(data_file)
+    db_file = tmp_path / "data.db"
+    app = create_app(db_file)
     app.config["TESTING"] = True
     with app.test_client() as client:
-        yield client, data_file
+        yield client, db_file
 
 
 def test_generate_token_requires_valid_code(client):
@@ -108,11 +108,11 @@ def test_each_exchange_issues_a_distinct_valid_token(client):
 
 def test_token_issue_time_is_recorded_with_a_timezone(client):
     """Token issue time is stored as an ISO timestamp with a UTC offset."""
-    test_client, data_file = client
+    test_client, db_file = client
     code = test_client.post("/generate-code").get_json()["code"]
     test_client.post("/generate-token", json={"code": code})
 
-    with sqlite3.connect(data_file.with_suffix(".db")) as conn:
+    with sqlite3.connect(db_file) as conn:
         (created_at,) = conn.execute("SELECT created_at FROM auth_tokens WHERE code = ?", (code,)).fetchone()
 
     assert created_at.endswith(("+00:00", "Z"))

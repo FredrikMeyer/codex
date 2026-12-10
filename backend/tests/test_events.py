@@ -6,7 +6,6 @@ and attributes such as preventive. Events are identified by a client-generated
 UUID that makes saves idempotent.
 """
 
-from pathlib import Path
 
 import pytest
 
@@ -14,10 +13,9 @@ from app.main import create_app
 
 
 @pytest.fixture()
-def client(tmp_path: Path):
-    """Create test client with temporary data file and in-memory SQLite."""
-    data_file = tmp_path / "data.json"
-    app = create_app(data_file, db_file=":memory:")
+def client():
+    """Create test client backed by in-memory SQLite."""
+    app = create_app(":memory:")
     app.config["TESTING"] = True
     with app.test_client() as test_client:
         yield test_client

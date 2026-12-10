@@ -18,19 +18,18 @@ from app.sqlite_storage import SqliteStorage
 
 
 @pytest.fixture()
-def client(tmp_path: Path):
-    """Create test client with temporary data file."""
-    data_file = tmp_path / "data.json"
-    app = create_app(data_file)
+def client():
+    """Create test client backed by in-memory SQLite."""
+    app = create_app(":memory:")
     app.config["TESTING"] = True
     with app.test_client() as client:
-        yield client, data_file
+        yield client
 
 
 @pytest.fixture()
 def valid_token(client):
     """Generate a valid token for testing."""
-    test_client, _ = client
+    test_client = client
 
     # Generate code and token
     code = test_client.post("/generate-code").get_json()["code"]
@@ -40,9 +39,8 @@ def valid_token(client):
 
 
 def test_sqlite_hashed_token_authenticates_after_restart(tmp_path: Path):
-    data_file = tmp_path / "data.json"
     db_file = tmp_path / "data.db"
-    app = create_app(data_file, db_file)
+    app = create_app(db_file)
     with app.test_client() as client:
         code = client.post("/generate-code").get_json()["code"]
         legacy = client.post("/generate-token", json={"code": code}).get_json()["token"]
@@ -51,7 +49,7 @@ def test_sqlite_hashed_token_authenticates_after_restart(tmp_path: Path):
     storage.add_hashed_token(code, "device-token", "2026-01-01")
     storage.close()
 
-    restarted = create_app(data_file, db_file)
+    restarted = create_app(db_file)
     with restarted.test_client() as client:
         for token in (legacy, "device-token"):
             response = client.get("/code", headers={"Authorization": f"Bearer {token}"})
@@ -60,13 +58,12 @@ def test_sqlite_hashed_token_authenticates_after_restart(tmp_path: Path):
 
 
 def test_multiple_devices_survive_restart_and_are_isolated(tmp_path: Path):
-    data_file = tmp_path / "data.json"
     db_file = tmp_path / "data.db"
     storage = SqliteStorage(db_file)
     for code in ("ABC123", "OTHER1"):
         storage.upsert_code({"code": code, "created_at": "2026-01-01"})
     storage.close()
-    app = create_app(data_file, db_file)
+    app = create_app(db_file)
     with app.test_client() as client:
         tokens = [
             client.post("/generate-token", json={"code": "ABC123"}).get_json()["token"]
@@ -76,7 +73,7 @@ def test_multiple_devices_survive_restart_and_are_isolated(tmp_path: Path):
         assert len(set(tokens)) == 3
         event = {"id": "private-event", "date": "2026-01-01", "timestamp": "2026-01-01T12:00:00Z", "type": "spray", "count": 1}
         assert client.post("/events", json={"event": event}, headers={"Authorization": f"Bearer {tokens[0]}"}).status_code == 200
-    app = create_app(data_file, db_file)
+    app = create_app(db_file)
     with app.test_client() as client:
         for token in tokens:
             response = client.get("/events", headers={"Authorization": f"Bearer {token}"})
@@ -87,13 +84,12 @@ def test_multiple_devices_survive_restart_and_are_isolated(tmp_path: Path):
 
 
 def test_concurrent_sqlite_token_issuance(tmp_path: Path):
-    data_file = tmp_path / "data.json"
     db_file = tmp_path / "data.db"
-    app = create_app(data_file, db_file)
+    app = create_app(db_file)
     with app.test_client() as client:
         code = client.post("/generate-code").get_json()["code"]
 
-    second_worker = create_app(data_file, db_file)
+    second_worker = create_app(db_file)
 
     def issue(worker):
         with worker.test_client() as client:
@@ -184,7 +180,7 @@ def test_token_validation_is_case_sensitive(valid_token):
 
 def test_multiple_valid_tokens_work(client):
     """Multiple different tokens can all be validated."""
-    test_client, _data_file = client
+    test_client = client
 
     # Generate two different tokens
     code1 = test_client.post("/generate-code").get_json()["code"]

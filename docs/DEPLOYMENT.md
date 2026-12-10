@@ -63,8 +63,8 @@ nano .env
 # CORS - restrict to your frontend domain
 ALLOWED_ORIGINS=https://fredrikmeyer.github.io
 
-# Data storage - absolute path for production
-DATA_FILE=/var/www/codex/backend/data/storage.json
+# Database - absolute path for production
+DB_FILE=/var/www/codex/backend/data/codex.db
 
 # Production mode - enables ProxyFix for nginx
 PRODUCTION=true
@@ -454,16 +454,17 @@ sudo journalctl -u asthma-backend -f
 
 ## Backup and Data
 
-The data file is stored at: `/var/www/codex/backend/data/storage.json`
+The data is stored in a SQLite database at: `/var/www/codex/backend/data/codex.db`
 
 **Backup strategy:**
-```bash
-# Create backup
-sudo cp /var/www/codex/backend/data/storage.json \
-       /var/backups/asthma-$(date +%Y%m%d).json
 
-# Or backup via cron (daily at 2 AM)
-echo "0 2 * * * cp /var/www/codex/backend/data/storage.json /var/backups/asthma-\$(date +\%Y\%m\%d).json" | sudo crontab -
+Set `BACKUP_DIR` and the app writes a daily snapshot (`codex-YYYY-MM-DD.db`) and keeps the
+newest `BACKUP_KEEP` (default 30). See `docs/SQLITE_MIGRATION_PLAN.md`.
+
+```bash
+# Manual backup (safe while the app is running; do not use plain cp, it can miss WAL data)
+sudo sqlite3 /var/www/codex/backend/data/codex.db \
+  ".backup /var/backups/asthma-$(date +%Y%m%d).db"
 ```
 
 ## Performance Tuning
@@ -511,8 +512,8 @@ All configuration via environment variables in `.env`:
 # CORS configuration
 ALLOWED_ORIGINS=https://fredrikmeyer.github.io
 
-# Data storage
-DATA_FILE=/var/www/codex/backend/data/storage.json
+# Database
+DB_FILE=/var/www/codex/backend/data/codex.db
 
 # Production mode (enables ProxyFix)
 PRODUCTION=true

@@ -85,7 +85,7 @@ def test_redemption_endpoint_issues_authenticated_token(tmp_path: Path) -> None:
     store, batch, codes = prepare(db)
     assert store.activate_recovery_batch("ABC123", batch)
     store.close()
-    app = create_app(tmp_path / "data.json", db)
+    app = create_app(db)
     with app.test_client() as client:
         response = client.post("/recovery-codes/redeem", json={"code": codes[0].upper()})
         assert response.status_code == 200 and response.headers["Cache-Control"] == "no-store"

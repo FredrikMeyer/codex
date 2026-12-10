@@ -89,13 +89,13 @@ export const backendUrl = window.backendUrl || (window.location.hostname === 'lo
 Backend supports these environment variables (all optional for development):
 
 - `ALLOWED_ORIGINS` - CORS allowed origins (default: `*` in dev mode)
-- `DATA_FILE` - Path to data file (default: `./data.json`)
+- `DB_FILE` - Path to the SQLite database (default: `backend/data/codex.db`)
 - `PRODUCTION` - Enable production mode (default: `false`)
 
 Create `backend/.env` file for custom configuration:
 ```bash
 ALLOWED_ORIGINS=http://localhost:8000
-DATA_FILE=/tmp/codex-data.json
+DB_FILE=/tmp/codex.db
 ```
 
 ## Troubleshooting

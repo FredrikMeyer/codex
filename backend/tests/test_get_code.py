@@ -14,17 +14,17 @@ from app.main import create_app
 @pytest.fixture()
 def client(tmp_path: Path):
     """Create test client with temporary data file."""
-    data_file = tmp_path / "data.json"
-    app = create_app(data_file)
+    db_file = tmp_path / "data.db"
+    app = create_app(db_file)
     app.config["TESTING"] = True
     with app.test_client() as client:
-        yield client, data_file
+        yield client, db_file
 
 
 @pytest.fixture()
 def auth_token(client):
     """Generate valid code and token for testing."""
-    test_client, data_file = client
+    test_client, db_file = client
 
     # Generate code
     code_response = test_client.post("/generate-code")
@@ -34,7 +34,7 @@ def auth_token(client):
     token_response = test_client.post("/generate-token", json={"code": code})
     token = token_response.get_json()["token"]
 
-    return test_client, data_file, code, token
+    return test_client, db_file, code, token
 
 
 def test_get_code_requires_authentication(client):

@@ -151,22 +151,11 @@ def _generate_code() -> str:
     return "".join(secrets.choice(string.ascii_uppercase + string.digits) for _ in range(6))
 
 
-def create_app(
-    data_file: str | Path | None = None, db_file: str | Path | None = None
-) -> Flask:
+def create_app(db_file: str | Path | None = None) -> Flask:
     # Load environment variables from .env file if present
     load_dotenv()
 
     app = Flask(__name__)
-
-    # Configure data file path
-    # Priority: parameter > DATA_FILE env > ASTHMA_DATA_FILE env > default
-    app.config["DATA_FILE"] = Path(
-        data_file
-        or os.environ.get("DATA_FILE")
-        or os.environ.get("ASTHMA_DATA_FILE")
-        or "backend/data/storage.json"
-    )
 
     # Configure production mode
     production_value = os.environ.get("PRODUCTION", "false").lower()
@@ -229,10 +218,8 @@ def create_app(
         response.headers["Retry-After"] = str(retry_after)
         return response, 429
 
-    # SQLite is the primary store; without DB_FILE it sits beside the JSON data file
-    resolved_db_file = (
-        db_file or os.environ.get("DB_FILE") or app.config["DATA_FILE"].with_suffix(".db")
-    )
+    # Priority: parameter > DB_FILE env > default
+    resolved_db_file = db_file or os.environ.get("DB_FILE") or "backend/data/codex.db"
     Path(resolved_db_file).parent.mkdir(parents=True, exist_ok=True)
     sqlite = SqliteStorage(resolved_db_file)
 

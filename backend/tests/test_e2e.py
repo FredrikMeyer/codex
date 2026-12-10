@@ -28,9 +28,9 @@ class ServerThread(threading.Thread):
 def server_url(tmp_path_factory):
     """Start Flask server in a separate thread for E2E testing."""
     tmp_dir = tmp_path_factory.mktemp("data")
-    data_file = tmp_dir / "test_storage.json"
+    db_file = tmp_dir / "test_storage.db"
 
-    app = create_app(data_file=data_file)
+    app = create_app(db_file)
     # Use port 5556 to avoid conflicts with other test servers (5555 is used by frontend E2E tests)
     port = 5556
     server_thread = ServerThread(app, port)

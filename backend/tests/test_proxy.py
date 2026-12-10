@@ -20,8 +20,8 @@ from app.main import create_app
 def production_app(tmp_path: Path, monkeypatch):
     """Create app in production mode."""
     monkeypatch.setenv("PRODUCTION", "true")
-    data_file = tmp_path / "data.json"
-    app = create_app(data_file)
+    db_file = tmp_path / "data.db"
+    app = create_app(db_file)
     app.config["TESTING"] = True
     return app
 
@@ -30,8 +30,8 @@ def production_app(tmp_path: Path, monkeypatch):
 def development_app(tmp_path: Path, monkeypatch):
     """Create app in development mode."""
     monkeypatch.setenv("PRODUCTION", "false")
-    data_file = tmp_path / "data.json"
-    app = create_app(data_file)
+    db_file = tmp_path / "data.db"
+    app = create_app(db_file)
     app.config["TESTING"] = True
     return app
 

@@ -17,8 +17,8 @@ from app.main import create_app
 @pytest.fixture()
 def client(tmp_path: Path):
     """Create test client with temporary data file."""
-    data_file = tmp_path / "data.json"
-    app = create_app(data_file)
+    db_file = tmp_path / "data.db"
+    app = create_app(db_file)
     app.config["TESTING"] = True
     with app.test_client() as client:
         yield client
