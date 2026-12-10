@@ -15,6 +15,8 @@ JSON-only mode and older releases can still store plaintext tokens; the producti
 
 ## Offline plaintext cleanup
 
+> The `app.cleanup_tokens` command was removed after the production cleanup completed (2026-11-15). The description below is kept as history.
+
 `python -m app.cleanup_tokens --json /app/data/storage.json --db /app/data/codex.db --app-stopped` verifies that every plaintext token in both stores has a digest owned by the same account, then clears the JSON and SQLite fields. It can be rerun after an interruption. The flag is an operator assertion, not a lock: stop **all** app workers and other writers before the check and keep them stopped until cleanup completes. Otherwise JSON updates can be lost.
 
 Before running it, make and verify a protected backup of both files, including a consistent SQLite backup. Rehearse on copies using the exact deployment image. Run the command in a separate container with the data volume mounted while the app container is stopped, then restart the app and check existing and new sessions. If it fails, leave the app stopped and investigate or rerun; do not restore a pre-cleanup database over later writes or newly issued tokens. The previous compatible release can read hashed tokens, but may write plaintext credentials again, so recheck both stores after a rollback.
