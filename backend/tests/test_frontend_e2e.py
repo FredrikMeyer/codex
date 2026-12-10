@@ -1506,3 +1506,47 @@ def test_backend_warning_disappears_on_disconnect(page: Page, frontend_url: str)
     page.locator("#disconnect-sync").click()
 
     expect(page.locator("#backend-warning")).to_be_hidden()
+
+
+def _open_work_tab_on(page: Page, frontend_url: str, today: date) -> None:
+    """Open the work tab as if `today` were the current date.
+
+    Chromium has Temporal, which ignores Playwright's clock, so both are pinned.
+    """
+    page.clock.set_fixed_time(datetime(today.year, today.month, today.day, 12, tzinfo=UTC))
+    page.add_init_script(
+        "Temporal.Now.plainDateISO = () => Temporal.PlainDate.from("
+        f"'{today.isoformat()}');"
+    )
+    page.goto(f"{frontend_url}?tab=work")
+
+
+def test_work_tab_highlights_only_today_in_the_current_month(page: Page, frontend_url: str):
+    """Today's row is marked, also for assistive technology, and nothing is marked in other months."""
+    _open_work_tab_on(page, frontend_url, date(2026, 3, 18))
+
+    today = page.locator(".work-day.today")
+    expect(today).to_have_count(1)
+    expect(today).to_have_attribute("data-date", "2026-03-18")
+    expect(today).to_have_attribute("aria-current", "date")
+
+    page.locator("#work-prev-month").click()
+    expect(page.locator("#work-month-label")).to_have_text("February 2026")
+    expect(page.locator(".work-day.today")).to_have_count(0)
+
+    page.locator("#work-next-month").click()
+    page.locator("#work-next-month").click()
+    expect(page.locator("#work-month-label")).to_have_text("April 2026")
+    expect(page.locator(".work-day.today")).to_have_count(0)
+
+    page.locator("#work-prev-month").click()
+    expect(page.locator(".work-day.today")).to_have_attribute("data-date", "2026-03-18")
+
+
+def test_work_tab_highlights_today_when_it_is_a_weekend(page: Page, frontend_url: str):
+    _open_work_tab_on(page, frontend_url, date(2026, 3, 14))
+
+    today = page.locator(".work-day.today")
+    expect(today).to_have_count(1)
+    expect(today).to_have_attribute("data-date", "2026-03-14")
+    expect(today).to_have_class("work-day weekend today")

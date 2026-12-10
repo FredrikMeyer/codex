@@ -563,6 +563,13 @@ button.work-primary {
   background: rgba(255,255,255,0.015);
   color: var(--muted);
 }
+.work-day.today {
+  background: rgba(20,184,166,0.14);
+  border-color: var(--accent-work);
+  color: var(--text);
+}
+.work-day.today:hover { background: rgba(20,184,166,0.22); }
+.work-day.today .work-date { color: #5eead4; }
 .work-day .work-date { font-weight: 600; }
 .work-day .work-detail { color: var(--muted); text-align: right; }
 .work-day:not(.weekend):not(.holiday) .work-detail { color: var(--text); }

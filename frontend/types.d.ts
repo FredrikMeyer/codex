@@ -51,6 +51,7 @@ interface DayRow {
   calendar: CalendarKind;
   holidayName: string | null;
   entry: WorkEvent | null;
+  isToday: boolean;
 }
 
 /** A month of work hours with its running balance against the target. */
