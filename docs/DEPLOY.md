@@ -274,22 +274,28 @@ docker compose -f docker-compose.prod.yml exec asthma-backend python -c "print('
 
 ## Data Backup
 
-Data is stored in `./data/storage.json`:
+Data is stored in a SQLite database at `./data/codex.db`. The app writes a daily snapshot,
+`codex-YYYY-MM-DD.db`, to `./data/backups/` (`BACKUP_DIR` in the compose file) and keeps the
+newest `BACKUP_KEEP` (default 30). The snapshots are on the same volume as the database, so
+copy one off the server too:
 
 ```bash
-# Manual backup
-cp /var/www/codex/backend/data/storage.json \
-   /var/backups/asthma-$(date +%Y%m%d).json
+# Download a consistent snapshot to your machine (run locally)
+./fetch-db.sh
 
-# Automated daily backup (add to crontab)
-echo "0 2 * * * cp /var/www/codex/backend/data/storage.json /var/backups/asthma-\$(date +\%Y\%m\%d).json" | crontab -
+# List the server's snapshots
+ls /var/www/codex/backend/data/backups/
 
-# Restore from backup
+# Restore from a snapshot (stop the app first; remove stale WAL files)
 docker compose -f docker-compose.prod.yml down
-cp /var/backups/asthma-20260209.json \
-   /var/www/codex/backend/data/storage.json
+rm -f /var/www/codex/backend/data/codex.db-wal /var/www/codex/backend/data/codex.db-shm
+cp /var/www/codex/backend/data/backups/codex-2026-12-09.db \
+   /var/www/codex/backend/data/codex.db
 docker compose -f docker-compose.prod.yml up -d
 ```
+
+Do not back up with a plain `cp` of `codex.db` while the app runs: committed data can still be
+in the `-wal` file. See `docs/SQLITE_MIGRATION_PLAN.md`.
 
 ## Monitoring
 
@@ -513,8 +519,8 @@ docker compose -f docker-compose.prod.yml ps
 # Resource usage
 docker stats asthma-backend
 
-# Backup data
-cp data/storage.json /var/backups/asthma-$(date +%Y%m%d).json
+# Backup data (download a consistent snapshot; run locally)
+./fetch-db.sh
 ```
 
 ## Summary

@@ -292,18 +292,24 @@ docker compose exec asthma-backend python -c "print('Hello')"
 
 ## Data Persistence
 
-Data is stored in `./data/storage.json` on the host, mounted into the container.
+Data is stored in a SQLite database at `./data/codex.db` on the host, mounted into the container.
 
 ### Backup
 
-```bash
-# Backup data file
-cp /var/www/codex/backend/data/storage.json \
-   /var/backups/asthma-$(date +%Y%m%d).json
+The app writes a daily snapshot, `codex-YYYY-MM-DD.db`, to `./data/backups/` (`BACKUP_DIR` in
+the compose file) and keeps the newest `BACKUP_KEEP` (default 30). The snapshots are on the same
+volume as the database, so copy one off the server too:
 
-# Automated daily backup (add to crontab)
-echo "0 2 * * * cp /var/www/codex/backend/data/storage.json /var/backups/asthma-\$(date +\%Y\%m\%d).json" | crontab -
+```bash
+# Download a consistent snapshot to your machine (run locally)
+./fetch-db.sh
+
+# List the server's snapshots
+ls /var/www/codex/backend/data/backups/
 ```
+
+Do not back up with a plain `cp` of `codex.db` while the app runs: committed data can still be
+in the `-wal` file. See `docs/SQLITE_MIGRATION_PLAN.md`.
 
 ### Restore
 
@@ -311,9 +317,10 @@ echo "0 2 * * * cp /var/www/codex/backend/data/storage.json /var/backups/asthma-
 # Stop container
 docker compose down
 
-# Restore backup
-cp /var/backups/asthma-20260209.json \
-   /var/www/codex/backend/data/storage.json
+# Remove stale WAL files, then restore a snapshot
+rm -f /var/www/codex/backend/data/codex.db-wal /var/www/codex/backend/data/codex.db-shm
+cp /var/www/codex/backend/data/backups/codex-2026-12-09.db \
+   /var/www/codex/backend/data/codex.db
 
 # Start container
 docker compose up -d
@@ -665,8 +672,8 @@ docker compose logs -f
 # Update application
 git pull && docker compose up -d --build
 
-# Backup data
-cp data/storage.json /var/backups/asthma-$(date +%Y%m%d).json
+# Backup data (download a consistent snapshot; run locally)
+./fetch-db.sh
 
 # Check container status
 docker compose ps

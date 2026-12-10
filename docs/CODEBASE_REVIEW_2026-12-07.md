@@ -25,11 +25,12 @@ Status markers: ✅ done, 🟡 partly done, ⬜ open.
    - Remaining residue, deliberately left for its own change: the `codes.token` column and the read paths that still honour plaintext tokens (`get_code_for_token`, the `legacy` flag in the session list). Production has 0 codes with a plaintext token (checked 2026-12-10).
    - The old `storage.json`, `storage.migrated` and a `.bak` file remain on the host as an archive; nothing reads or writes them. The host's `docker-compose.prod.yml` still has an unused `DATA_FILE` line.
 
-3. 🟡 **Repo hygiene.**
-   - ⬜ `backend/coverage.xml` is still tracked and not ignored.
-   - ⬜ `codex.db*` and `storage.json` at the repo root are still untracked local files. The `codex-*.db` ignore pattern doesn't match `codex.db`.
-   - ⬜ `pytest`, `pytest-cov`, `pytest-playwright` and `requests` are still in `dependencies`, not the `dev` group, so they ship in the Docker image.
-   - 🟡 Stale `storage.json` backup advice: fixed in `DEPLOYMENT.md` (now describes snapshots and `sqlite3 .backup`) but still present in `docs/DEPLOY.md` and `docs/DEPLOYMENT_DOCKER.md`.
+3. 🟡 **Repo hygiene.** Done except the code half, which is in #136 (open).
+   - 🟡 `backend/coverage.xml` is untracked and ignored in #136.
+   - 🟡 `codex.db*` and a root `storage.json` are ignored in #136 (the old `codex-*.db` pattern didn't match them).
+   - 🟡 `pytest`, `pytest-cov`, `pytest-playwright` and `requests` move to the `dev` group in #136. The Dockerfile already uses `--no-dev`, so the production image drops them; checked with a clean `--no-dev` install.
+   - ✅ Stale `storage.json` backup advice is fixed in `DEPLOYMENT.md`, `DEPLOY.md` and `DEPLOYMENT_DOCKER.md`: they now describe the daily snapshots, `./fetch-db.sh` and a restore that clears the `-wal` and `-shm` files. (`IMPLEMENTATION_PLAN.md` still mentions `storage.json`, but it is a finished plan.)
+   - ⬜ `testbb.sh` at the repo root is still an untracked script of unknown purpose.
 
 4. ⬜ **Docs sprawl.** `docs/` still has about 21 files plus `superpowers/`. Nothing has been merged or archived.
    - Finished plans to move to `docs/archive/`: `IMPLEMENTATION_PLAN`, `passkey-plan`, `EVENT_LOG_PLAN`, `auth-token-rollout`, and now `SQLITE_MIGRATION_PLAN`.
@@ -74,7 +75,7 @@ Status markers: ✅ done, 🟡 partly done, ⬜ open.
 ## Suggested order
 
 1. ✅ ~~Replace dual-write with a daily SQLite backup~~ (done).
-2. Housekeeping: ignore `coverage.xml` and `codex.db*`, move test dependencies to the `dev` group, fix `DEPLOY.md` and `DEPLOYMENT_DOCKER.md`, archive finished plans, add the missing indexes.
+2. Housekeeping: ✅ docs fixed; 🟡 ignores and `dev` dependencies in #136; ⬜ archive finished plans, add the missing indexes, decide on `testbb.sh`.
 3. Production config hardening (WEBAUTHN, CORS) and removing `/test-protected`.
 4. Structural refactor of routes and repository into a generic event kind (now unblocked).
 5. UI review top three (items 2 and 3 remain).
