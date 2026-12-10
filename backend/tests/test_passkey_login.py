@@ -26,8 +26,8 @@ def assertion(options: dict, key: ec.EllipticCurvePrivateKey, handle: bytes, *, 
 
 
 def test_passkey_login_issues_new_token_and_rejects_replay(tmp_path: Path) -> None:
-    data, db = tmp_path / "data.json", tmp_path / "data.db"
-    app = create_app(data, db)
+    db = tmp_path / "data.db"
+    app = create_app(db)
     key = ec.generate_private_key(ec.SECP256R1())
     public = key.public_key().public_numbers()
     cose = cbor2.dumps({1: 2, 3: -7, -1: 1, -2: public.x.to_bytes(32, "big"), -3: public.y.to_bytes(32, "big")})
@@ -62,7 +62,7 @@ def test_passkey_login_issues_new_token_and_rejects_replay(tmp_path: Path) -> No
                 bad["id"] = bad["rawId"] = b64(b"unknown")
             assert client.post("/passkeys/login/verify", json={"challenge_id": options["challenge_id"], "credential": bad}).status_code == 401
 
-    restarted = create_app(data, db)
+    restarted = create_app(db)
     with restarted.test_client() as client:
         for value in (old, token):
             assert client.get("/code", headers={"Authorization": f"Bearer {value}"}).get_json()["code"] == code
@@ -73,7 +73,7 @@ def test_passkey_login_issues_new_token_and_rejects_replay(tmp_path: Path) -> No
 
 def test_recovery_enrollment_requires_fresh_account_passkey_and_preserves_active_set(tmp_path: Path) -> None:
     db = tmp_path / "data.db"
-    app = create_app(tmp_path / "data.json", db)
+    app = create_app(db)
     key = ec.generate_private_key(ec.SECP256R1())
     public = key.public_key().public_numbers()
     cose = cbor2.dumps({1: 2, 3: -7, -1: 1, -2: public.x.to_bytes(32, "big"), -3: public.y.to_bytes(32, "big")})

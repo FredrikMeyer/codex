@@ -9,8 +9,8 @@ from app.main import create_app
 @pytest.fixture
 def app():
     with tempfile.TemporaryDirectory() as tmpdir:
-        data_file = Path(tmpdir) / "test_storage.json"
-        app = create_app(data_file=data_file)
+        db_file = Path(tmpdir) / "test_storage.db"
+        app = create_app(db_file)
         app.config["TESTING"] = True
         yield app
 

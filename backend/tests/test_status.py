@@ -15,7 +15,7 @@ def _client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **env: str) -> Flas
     monkeypatch.delenv("PRODUCTION", raising=False)
     for key, value in env.items():
         monkeypatch.setenv(key, value)
-    app = create_app(tmp_path / "data.json", tmp_path / "data.db")
+    app = create_app(tmp_path / "data.db")
     app.config["TESTING"] = True
     return app.test_client()
 

@@ -56,9 +56,9 @@ class FrontendServer(threading.Thread):
 class BackendServer(threading.Thread):
     """Run the Flask backend on a dynamically assigned port."""
 
-    def __init__(self, data_file: Path):
+    def __init__(self, db_file: Path):
         super().__init__(daemon=True)
-        self.data_file = data_file
+        self.db_file = db_file
         self.server = None
         self.port: int = 0
         self._server_ready = threading.Event()
@@ -68,7 +68,7 @@ class BackendServer(threading.Thread):
         try:
             from werkzeug.serving import make_server
 
-            app = create_app(self.data_file)
+            app = create_app(self.db_file)
             app.config["TESTING"] = True
 
             self.server = make_server("127.0.0.1", 0, app, threaded=True)
@@ -94,10 +94,10 @@ def open_sync_card(page: Page) -> None:
     """Expand the collapsed-by-default Cloud Sync card."""
     page.locator("#sync-card > summary").click()
 
-def seed_signed_in_account(data_file: Path, code: str) -> str:
+def seed_signed_in_account(db_file: Path, code: str) -> str:
     """Create an account directly in the backend's database and return a valid token for it."""
     token = secrets.token_hex(32)
-    storage = SqliteStorage(data_file.with_suffix(".db"))
+    storage = SqliteStorage(db_file)
     try:
         now = datetime.now(UTC).isoformat()
         storage.upsert_code({"code": code, "created_at": now})
@@ -107,16 +107,16 @@ def seed_signed_in_account(data_file: Path, code: str) -> str:
     return token
 
 
-def stored_work_events(data_file: Path, code: str) -> list:
-    storage = SqliteStorage(data_file.with_suffix(".db"))
+def stored_work_events(db_file: Path, code: str) -> list:
+    storage = SqliteStorage(db_file)
     try:
         return list(storage.get_work_events(code))
     finally:
         storage.close()
 
 
-def stored_asthma_event_count(data_file: Path) -> int:
-    with sqlite3.connect(data_file.with_suffix(".db")) as conn:
+def stored_asthma_event_count(db_file: Path) -> int:
+    with sqlite3.connect(db_file) as conn:
         return conn.execute("SELECT COUNT(*) FROM asthma_events").fetchone()[0]
 
 
@@ -149,9 +149,9 @@ def backend_url(tmp_path_factory):
         del os.environ["PRODUCTION"]
 
     tmp_path = tmp_path_factory.mktemp("backend_data")
-    data_file = tmp_path / "data.json"
+    db_file = tmp_path / "data.db"
 
-    server = BackendServer(data_file)
+    server = BackendServer(db_file)
     server.start()
 
     if not server.wait_until_started(timeout=5):
@@ -172,7 +172,7 @@ def backend_url(tmp_path_factory):
                 continue
             raise RuntimeError(f"Backend server not responding on {url}")
 
-    yield url, data_file
+    yield url, db_file
 
     server.shutdown()
 
@@ -180,8 +180,8 @@ def backend_url(tmp_path_factory):
 @pytest.fixture()
 def client(tmp_path: Path):
     """Create a test client for the backend API."""
-    data_file = tmp_path / "data.json"
-    app = create_app(data_file)
+    db_file = tmp_path / "data.db"
+    app = create_app(db_file)
     app.config["TESTING"] = True
     with app.test_client() as test_client:
         yield test_client
@@ -517,7 +517,7 @@ def test_startup_checks_saved_token(page: Page, frontend_url: str, status: int, 
 def test_passkey_register_and_sign_in_in_browser(page: Page, frontend_url: str, tmp_path: Path):
     from werkzeug.serving import make_server
 
-    app = create_app(tmp_path / "data.json", tmp_path / "data.db")
+    app = create_app(tmp_path / "data.db")
     app.config.update(TESTING=True, WEBAUTHN_RP_ID="localhost", WEBAUTHN_ORIGIN=frontend_url)
     with app.test_client() as client:
         code = client.post("/generate-code").get_json()["code"]
@@ -835,7 +835,7 @@ def test_sync_invalid_code_shows_error(page: Page, frontend_url: str, backend_ur
 
 def test_sync_to_cloud_functionality(page: Page, frontend_url: str, backend_url):
     """Test syncing entries to the cloud."""
-    backend_base_url, data_file = backend_url
+    backend_base_url, db_file = backend_url
     page.add_init_script(f"window.backendUrl = '{backend_base_url}';")
     page.goto(frontend_url)
     open_sync_card(page)
@@ -901,12 +901,12 @@ def test_sync_to_cloud_functionality(page: Page, frontend_url: str, backend_url)
 
     # Verify data was saved to backend
     # Should have 2 events synced
-    assert stored_asthma_event_count(data_file) >= 2
+    assert stored_asthma_event_count(db_file) >= 2
 
 
 def test_sync_from_cloud_downloads_entries(page: Page, frontend_url: str, backend_url):
     """Test syncing down entries from cloud to frontend."""
-    backend_base_url, _data_file = backend_url
+    backend_base_url, _db_file = backend_url
     page.add_init_script(f"window.backendUrl = '{backend_base_url}';")
     page.goto(frontend_url)
     open_sync_card(page)
@@ -980,7 +980,7 @@ def test_sync_from_cloud_downloads_entries(page: Page, frontend_url: str, backen
 
 def test_clear_local_data_removes_entries(page: Page, frontend_url: str, backend_url):
     """Clear local data button wipes entries but keeps sync token."""
-    backend_base_url, data_file = backend_url
+    backend_base_url, db_file = backend_url
     page.add_init_script(f"window.backendUrl = '{backend_base_url}';")
     page.goto(frontend_url)
     open_sync_card(page)
@@ -988,7 +988,7 @@ def test_clear_local_data_removes_entries(page: Page, frontend_url: str, backend
     page.evaluate("localStorage.clear()")
 
     # Seed an account directly to avoid the rate-limited endpoint
-    token = seed_signed_in_account(data_file, "CLRTEST")
+    token = seed_signed_in_account(db_file, "CLRTEST")
 
     page.evaluate(f"localStorage.setItem('asthma-auth-token', '{token}')")
     page.reload()
@@ -1039,12 +1039,12 @@ _WORK_EVENT_JS = (
 
 def _connect_with_injected_token(page: Page, frontend_url: str, backend_url, code: str) -> str:
     """Point the page at the test backend with a pre-issued token, avoiding the rate-limited endpoint."""
-    backend_base_url, data_file = backend_url
+    backend_base_url, db_file = backend_url
     page.add_init_script(f"window.backendUrl = '{backend_base_url}';")
     page.goto(frontend_url)
     page.evaluate("localStorage.clear()")
 
-    token = seed_signed_in_account(data_file, code)
+    token = seed_signed_in_account(db_file, code)
 
     page.evaluate(f"localStorage.setItem('asthma-auth-token', '{token}')")
     return token
@@ -1052,7 +1052,7 @@ def _connect_with_injected_token(page: Page, frontend_url: str, backend_url, cod
 
 def test_work_events_sync_to_cloud_and_back(page: Page, frontend_url: str, backend_url):
     """A locally logged work day uploads to the cloud and downloads onto a fresh device."""
-    _, data_file = backend_url
+    _, db_file = backend_url
     _connect_with_injected_token(page, frontend_url, backend_url, "WORKSYNC")
     page.evaluate(f"localStorage.setItem('work-entries', JSON.stringify({_WORK_EVENT_JS}))")
     page.reload()
@@ -1061,7 +1061,7 @@ def test_work_events_sync_to_cloud_and_back(page: Page, frontend_url: str, backe
     page.locator("#sync-to-cloud").click()
     expect(page.locator("#toast")).to_contain_text("Synced", timeout=5000)
 
-    uploaded = stored_work_events(data_file, "WORKSYNC")
+    uploaded = stored_work_events(db_file, "WORKSYNC")
     assert [(e["id"], e["kind"], e["hours"]) for e in uploaded] == [("w1", "worked", 7.5)]
 
     page.evaluate("localStorage.removeItem('work-entries')")
@@ -1242,7 +1242,7 @@ def test_work_edit_of_a_past_day_is_timestamped_with_the_edit_time(page: Page, f
 def test_marking_work_day_off_deletes_the_old_event_in_the_cloud(page: Page, frontend_url: str, backend_url):
     """Replacing a synced day removes its previous event from the backend."""
     wednesday, _, _ = _previous_month_dates()
-    _, data_file = backend_url
+    _, db_file = backend_url
     _connect_with_injected_token(page, frontend_url, backend_url, "WORKDEL")
     _open_work_tab_on_previous_month(page, frontend_url)
     row = page.locator(f".work-day[data-date='{wednesday}']")
@@ -1260,7 +1260,7 @@ def test_marking_work_day_off_deletes_the_old_event_in_the_cloud(page: Page, fro
     page.locator("#sync-to-cloud").click()
     expect(page.locator("#toast")).to_contain_text("Synced", timeout=5000)
 
-    stored = stored_work_events(data_file, "WORKDEL")
+    stored = stored_work_events(db_file, "WORKDEL")
     assert [(e["date"], e["kind"], e["hours"]) for e in stored] == [(wednesday, "vacation", 0)]
 
 

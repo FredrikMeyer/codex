@@ -8,15 +8,15 @@ from app.sqlite_storage import SqliteStorage
 
 @pytest.fixture()
 def client(tmp_path: Path):
-    data_file = tmp_path / "data.json"
-    app = create_app(data_file)
+    db_file = tmp_path / "data.db"
+    app = create_app(db_file)
     app.config["TESTING"] = True
     with app.test_client() as client:
-        yield client, data_file
+        yield client, db_file
 
 
-def _stored_codes(data_file: Path):
-    storage = SqliteStorage(data_file.with_suffix(".db"))
+def _stored_codes(db_file: Path):
+    storage = SqliteStorage(db_file)
     try:
         return storage.get_codes()
     finally:
@@ -24,7 +24,7 @@ def _stored_codes(data_file: Path):
 
 
 def test_generate_code_creates_and_persists_code(client):
-    test_client, data_file = client
+    test_client, db_file = client
     response = test_client.post("/generate-code")
 
     assert response.status_code == 200
@@ -32,16 +32,16 @@ def test_generate_code_creates_and_persists_code(client):
     assert "code" in body
     assert len(body["code"]) == 6
 
-    assert any(entry["code"] == body["code"] for entry in _stored_codes(data_file))
+    assert any(entry["code"] == body["code"] for entry in _stored_codes(db_file))
 
 
 def test_login_accepts_valid_code_and_rejects_invalid(client):
-    test_client, data_file = client
+    test_client, db_file = client
     generated = test_client.post("/generate-code").get_json()["code"]
 
     ok_response = test_client.post("/login", json={"code": generated})
     assert ok_response.status_code == 200
-    (entry,) = _stored_codes(data_file)
+    (entry,) = _stored_codes(db_file)
     assert entry["last_login_at"] is not None
 
     bad_response = test_client.post("/login", json={"code": "ZZZZ"})

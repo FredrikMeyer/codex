@@ -30,7 +30,7 @@ def registration(options: dict, *, origin: str = "https://fredrikmeyer.net", ver
 
 def test_registration_verifies_and_stores_credential(tmp_path: Path) -> None:
     db = tmp_path / "data.db"
-    app = create_app(tmp_path / "data.json", db)
+    app = create_app(db)
     with app.test_client() as client:
         code = client.post("/generate-code").get_json()["code"]
         token = client.post("/generate-token", json={"code": code}).get_json()["token"]
@@ -49,7 +49,7 @@ def test_registration_verifies_and_stores_credential(tmp_path: Path) -> None:
 
 
 def test_registration_rejects_wrong_origin_and_missing_verification(tmp_path: Path) -> None:
-    app = create_app(tmp_path / "data.json", tmp_path / "data.db")
+    app = create_app(tmp_path / "data.db")
     with app.test_client() as client:
         code = client.post("/generate-code").get_json()["code"]
         token = client.post("/generate-token", json={"code": code}).get_json()["token"]
@@ -62,7 +62,7 @@ def test_registration_rejects_wrong_origin_and_missing_verification(tmp_path: Pa
 
 
 def test_registration_cannot_be_completed_by_another_account(tmp_path: Path) -> None:
-    app = create_app(tmp_path / "data.json", tmp_path / "data.db")
+    app = create_app(tmp_path / "data.db")
     with app.test_client() as client:
         codes = [client.post("/generate-code").get_json()["code"] for _ in range(2)]
         tokens = [client.post("/generate-token", json={"code": code}).get_json()["token"] for code in codes]
@@ -74,7 +74,7 @@ def test_registration_cannot_be_completed_by_another_account(tmp_path: Path) -> 
 
 
 def test_registration_rejects_response_for_another_challenge(tmp_path: Path) -> None:
-    app = create_app(tmp_path / "data.json", tmp_path / "data.db")
+    app = create_app(tmp_path / "data.db")
     with app.test_client() as client:
         code = client.post("/generate-code").get_json()["code"]
         token = client.post("/generate-token", json={"code": code}).get_json()["token"]
@@ -89,8 +89,7 @@ def test_registration_rejects_response_for_another_challenge(tmp_path: Path) -> 
 
 def test_list_and_rename_are_account_scoped_and_survive_restart(tmp_path: Path) -> None:
     db = tmp_path / "data.db"
-    data = tmp_path / "data.json"
-    app = create_app(data, db)
+    app = create_app(db)
     with app.test_client() as client:
         codes = [client.post("/generate-code").get_json()["code"] for _ in range(2)]
         tokens = [client.post("/generate-token", json={"code": code}).get_json()["token"] for code in codes]
@@ -106,7 +105,7 @@ def test_list_and_rename_are_account_scoped_and_survive_restart(tmp_path: Path) 
         assert client.post("/passkeys/label", headers=second, json={"id": entry["id"], "label": "Other"}).status_code == 404
         assert client.post("/passkeys/label", headers=first, json={"id": entry["id"], "label": " "}).status_code == 400
         assert client.post("/passkeys/label", headers=first, json={"id": entry["id"], "label": "Laptop"}).status_code == 200
-    restarted = create_app(data, db)
+    restarted = create_app(db)
     with restarted.test_client() as client:
         assert client.get("/passkeys", headers=first).get_json()["passkeys"][0]["label"] == "Laptop"
 

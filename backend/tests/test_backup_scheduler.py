@@ -97,7 +97,7 @@ def test_create_app_starts_backups_when_backup_dir_is_configured(
     backup_dir = tmp_path / "backups"
     monkeypatch.setenv("BACKUP_DIR", str(backup_dir))
 
-    app = create_app(data_file=tmp_path / "storage.json", db_file=db_file)
+    app = create_app(db_file)
     try:
         assert _wait_until(lambda: any(backup_dir.glob("codex-*.db")))
     finally:
@@ -109,6 +109,6 @@ def test_create_app_does_not_back_up_without_backup_dir(
 ) -> None:
     monkeypatch.delenv("BACKUP_DIR", raising=False)
 
-    app = create_app(data_file=tmp_path / "storage.json", db_file=db_file)
+    app = create_app(db_file)
 
     assert "backup_scheduler" not in app.extensions

@@ -20,8 +20,8 @@ def test_admin_command_enables_existing_account(tmp_path: Path, monkeypatch, cap
 
 
 def test_opt_in_requires_verified_alternatives_and_preserves_sessions(tmp_path: Path) -> None:
-    data, db = tmp_path / "data.json", tmp_path / "data.db"
-    app = create_app(data, db)
+    db = tmp_path / "data.db"
+    app = create_app(db)
     with app.test_client() as client:
         code = client.post("/generate-code").get_json()["code"]
         other = client.post("/generate-code").get_json()["code"]
@@ -54,7 +54,7 @@ def test_opt_in_requires_verified_alternatives_and_preserves_sessions(tmp_path: 
             assert store.admin_set_code_signin(code, enabled=False) == "ok"
         finally:
             store.close()
-    restarted = create_app(data, db)
+    restarted = create_app(db)
     with restarted.test_client() as client:
         assert client.post("/generate-token", json={"code": code}).status_code == 400
         assert client.get("/code", headers=headers).status_code == 200
@@ -63,6 +63,6 @@ def test_opt_in_requires_verified_alternatives_and_preserves_sessions(tmp_path: 
             assert store.admin_set_code_signin(code, enabled=True) == "ok"
         finally:
             store.close()
-    again = create_app(data, db)
+    again = create_app(db)
     with again.test_client() as client:
         assert client.post("/generate-token", json={"code": code}).status_code == 200
