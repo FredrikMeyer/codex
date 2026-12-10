@@ -21,7 +21,7 @@ Status markers: ✅ done, 🟡 partly done, ⬜ open.
    - A fourth event type still means touching about 8 places.
    - Proposal unchanged: a generic event-kind registry (pydantic model, table, route factory), as a structural-only commit. The precondition ("after the dual-write is removed") is now met.
 
-2. ✅ **The SQLite migration is complete.** See above and `SQLITE_MIGRATION_PLAN.md`.
+2. ✅ **The SQLite migration is complete.** See above and `archive/SQLITE_MIGRATION_PLAN.md`.
    - Remaining residue, deliberately left for its own change: the `codes.token` column and the read paths that still honour plaintext tokens (`get_code_for_token`, the `legacy` flag in the session list). Production has 0 codes with a plaintext token (checked 2026-12-10).
    - The old `storage.json`, `storage.migrated` and a `.bak` file remain on the host as an archive; nothing reads or writes them. The host's `docker-compose.prod.yml` still has an unused `DATA_FILE` line.
 
@@ -32,10 +32,13 @@ Status markers: ✅ done, 🟡 partly done, ⬜ open.
    - ✅ Stale `storage.json` backup advice is fixed in `DEPLOYMENT.md`, `DEPLOY.md` and `DEPLOYMENT_DOCKER.md`: they now describe the daily snapshots, `./fetch-db.sh` and a restore that clears the `-wal` and `-shm` files. (`IMPLEMENTATION_PLAN.md` still mentions `storage.json`, but it is a finished plan.)
    - ✅ The untracked `testbb.sh` was deleted.
 
-4. ⬜ **Docs sprawl.** `docs/` still has about 21 files plus `superpowers/`. Nothing has been merged or archived.
-   - Finished plans to move to `docs/archive/`: `IMPLEMENTATION_PLAN`, `passkey-plan`, `EVENT_LOG_PLAN`, `auth-token-rollout`, and now `SQLITE_MIGRATION_PLAN`.
-   - Overlapping deployment docs: `DEPLOY`, `DEPLOYMENT`, `DEPLOYMENT_DOCKER`, `AUTOMATED_DEPLOYMENT_SETUP`.
-   - Overlapping testing docs: `TESTING_SETUP`, `TEST_COMMANDS`, `FRONTEND_TESTS`.
+4. ✅ **Docs sprawl.** `docs/` went from 21 files to 8, plus `archive/` (10 files) and `superpowers/`.
+   - Archived to `docs/archive/`: `IMPLEMENTATION_PLAN`, `EVENT_LOG_PLAN`, `VISUALISATION_PLAN`, `TYPE_CHECKING_SETUP`, `SQLITE_MIGRATION_PLAN`, `auth-token-rollout`, `passkey-management-recovery-plan` and `security-review` (an April snapshot that no longer matches the auth design).
+   - Deployment: `DEPLOY.md` (prebuilt GHCR images) and `AUTOMATED_DEPLOYMENT_SETUP.md` (Tailscale CI/CD) are the live guides. `DEPLOYMENT.md` (bare-metal systemd) and `DEPLOYMENT_DOCKER.md` (build on the server) are archived, after moving the still-valid ProxyFix and nginx-headers explanation into `DEPLOY.md`.
+   - Testing: `TESTING_SETUP`, `TEST_COMMANDS` and `FRONTEND_TESTS` were deleted. Most of their content was stale (Python 3.12, a `backend-ci.yml` that doesn't exist, "8 Playwright tests"), so `DEVELOPMENT.md`'s Testing section was rewritten from the current `test.sh`, `ci.yml` and test fixtures instead of merged line by line.
+   - `passkey-plan.md` stays in `docs/`, although the original review listed it as finished: it describes the live passkey design, not a to-do list.
+   - Also fixed: broken `DEPLOY.md` links in both READMEs, and a broken API link in `DEVELOPMENT.md`.
+   - ⬜ Still open: `AUTOMATED_DEPLOYMENT_SETUP.md` and `DEPLOY.md` still overlap a little on the CI/CD pipeline.
 
 5. 🟡 **Config defaults.**
    - ✅ The legacy `ASTHMA_DATA_FILE` env name is gone with `DATA_FILE`. `create_app(db_file)` now reads only `DB_FILE`.
@@ -75,7 +78,7 @@ Status markers: ✅ done, 🟡 partly done, ⬜ open.
 ## Suggested order
 
 1. ✅ ~~Replace dual-write with a daily SQLite backup~~ (done).
-2. Housekeeping: ✅ ignores, `dev` dependencies, stale backup docs and `testbb.sh` are done; ⬜ archive finished plans and add the missing indexes remain.
+2. Housekeeping: ✅ ignores, `dev` dependencies, stale backup docs and `testbb.sh` are done; ✅ docs are tidied; ⬜ add the missing indexes remains.
 3. Production config hardening (WEBAUTHN, CORS) and removing `/test-protected`.
 4. Structural refactor of routes and repository into a generic event kind (now unblocked).
 5. UI review top three (items 2 and 3 remain).
