@@ -172,5 +172,14 @@ Use `./fetch-app-logs.sh` to retrieve logs from the production server.
 
 Useful for diagnosing sync errors, rejected events, and other production issues.
 
+## Inspecting the Production Host
+Use `./host-info.sh` to print JSON about the deployed container: image `revision` (the git commit), health, container and host uptime, and restart count.
+
+```bash
+./host-info.sh
+```
+
+Check it after a deploy to confirm the new commit is running and healthy before merging the next change.
+
 ## General Preferences
 - British English with Oxford spelling preferred
