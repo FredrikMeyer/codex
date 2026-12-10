@@ -47,7 +47,6 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .backup import DEFAULT_KEEP, backup_problems
 from .backup_scheduler import BackupScheduler
-from .migrate import migrate_json_to_sqlite, migrate_legacy_token_hashes
 from .repository import CodeRepository, LogRepository
 from .sqlite_storage import PasskeyCredential, SqliteStorage
 
@@ -236,10 +235,6 @@ def create_app(
     )
     Path(resolved_db_file).parent.mkdir(parents=True, exist_ok=True)
     sqlite = SqliteStorage(resolved_db_file)
-
-    # Migrate historical JSON data into SQLite before serving any requests
-    migrate_json_to_sqlite(app.config["DATA_FILE"], sqlite)
-    migrate_legacy_token_hashes(app.config["DATA_FILE"], sqlite)
 
     backup_dir = os.environ.get("BACKUP_DIR")
     if backup_dir:
