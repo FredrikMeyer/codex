@@ -136,6 +136,20 @@ def test_my_endpoint_rejects_missing_token(client):
 Name tests after the behaviour (`test_rejects_expired_token`), use `pytest.mark.parametrize` for
 table-style cases, and commit tests in the same commit as the code they cover.
 
+### Screenshots of app states
+
+```bash
+./screenshots.sh --list                      # the states
+./screenshots.sh                             # all states, desktop and mobile
+./screenshots.sh --only work sync --viewport mobile --today 2026-03-18
+```
+
+Writes PNGs to `backend/test_screenshots/` (git-ignored). It serves the real frontend, starts a
+real backend on a temporary database for the signed-in states, seeds browser storage and pins
+the date, so the images are reproducible. Each state waits for an element that proves it was
+reached, and the run fails if one is not. Add a state by adding a `Scenario` in
+`backend/tools/screenshot_states.py`.
+
 ### CI
 
 `.github/workflows/ci.yml` runs `./test.sh --ci` on pushes and pull requests to `main` that

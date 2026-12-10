@@ -79,7 +79,7 @@ case "$1" in
     --ci)
         echo -e "${YELLOW}🔍 Running linting with ruff${NC}"
         echo ""
-        uv run ruff check app tests
+        uv run ruff check app tests tools
         RUFF_EXIT_CODE=$?
 
         if [ $RUFF_EXIT_CODE -eq 0 ]; then
@@ -94,7 +94,7 @@ case "$1" in
         echo ""
         echo -e "${YELLOW}🔍 Running type checking with ty${NC}"
         echo ""
-        uv run ty check app tests
+        uv run ty check app tests tools
         TYPE_EXIT_CODE=$?
 
         if [ $TYPE_EXIT_CODE -eq 0 ]; then
@@ -131,7 +131,7 @@ case "$1" in
     --typecheck)
         echo -e "${YELLOW}🔍 Running type checking with ty${NC}"
         echo ""
-        uv run ty check app tests
+        uv run ty check app tests tools
         EXIT_CODE=$?
 
         if [ $EXIT_CODE -eq 0 ]; then
@@ -171,7 +171,7 @@ case "$1" in
     "")
         echo -e "${YELLOW}🔍 Running linting with ruff${NC}"
         echo ""
-        uv run ruff check app tests
+        uv run ruff check app tests tools
         RUFF_EXIT_CODE=$?
 
         if [ $RUFF_EXIT_CODE -eq 0 ]; then
@@ -186,7 +186,7 @@ case "$1" in
         echo ""
         echo -e "${YELLOW}🔍 Running type checking with ty${NC}"
         echo ""
-        uv run ty check app tests
+        uv run ty check app tests tools
         TYPE_EXIT_CODE=$?
 
         if [ $TYPE_EXIT_CODE -eq 0 ]; then

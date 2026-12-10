@@ -148,7 +148,7 @@ Any visual change must be verified with Playwright screenshots **in every releva
 
 Before claiming a visual change is done:
 1. Enumerate the relevant states (e.g. mobile vs desktop, signed-in vs signed-out, configured vs not-configured, empty vs populated, loading/error/success).
-2. Capture a screenshot of **each** state with Playwright. Use the backend venv: `cd backend && .venv/bin/python3` and serve the frontend with `cd frontend && python3 -m http.server 8765`.
+2. Capture a screenshot of **each** state with Playwright. `./screenshots.sh` covers the standard states (`--list` shows them, `--only NAME` picks some, `--today YYYY-MM-DD` pins the date) at desktop and mobile sizes. For a state it lacks, add a scenario to `backend/tools/screenshot_states.py`, or script it with the backend venv (`cd backend && .venv/bin/python3`) and `cd frontend && python3 -m http.server 8765`.
 3. Open the screenshots and confirm the change looks right and nothing regressed in the states you weren't actively changing.
 4. If you can only check one state, say so explicitly instead of claiming success.
 
