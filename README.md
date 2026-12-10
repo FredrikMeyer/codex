@@ -35,7 +35,7 @@ Data is stored locally in the browser and works offline via the included service
 
 A Flask backend with token authentication, rate limiting, and CORS support.
 
-See [backend/README.md](backend/README.md) for details and [DEPLOY.md](DEPLOY.md) for production deployment.
+See [backend/README.md](backend/README.md) for details and [docs/DEPLOY.md](docs/DEPLOY.md) for production deployment.
 
 ### Features
 - ✅ Token-based authentication
@@ -144,7 +144,7 @@ docker compose -f docker-compose.prod.yml pull
 docker compose -f docker-compose.prod.yml up -d
 ```
 
-See [DEPLOY.md](DEPLOY.md) for complete deployment guide with troubleshooting.
+See [docs/DEPLOY.md](docs/DEPLOY.md) for complete deployment guide with troubleshooting.
 
 ### API Endpoints
 - `POST /generate-code` → Generate access code (5/hour limit)

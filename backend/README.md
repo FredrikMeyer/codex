@@ -16,7 +16,7 @@ Flask API for tracking asthma medication usage with token authentication and rat
 
 **Production deployment with Docker (Recommended):**
 
-See [DEPLOY.md](../DEPLOY.md) for complete guide using GitHub Container Registry.
+See [docs/DEPLOY.md](../docs/DEPLOY.md) for complete guide using GitHub Container Registry.
 
 ```bash
 # Pull latest image from GitHub
