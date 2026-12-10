@@ -59,17 +59,97 @@ Then open http://localhost:8000 in your browser.
 
 ## Testing
 
-Run the complete test suite:
+Run the complete suite before every commit:
 
 ```bash
 ./test.sh
 ```
 
-This runs:
-- JS unit tests (Deno)
-- Type checking with ty
-- Backend unit tests with coverage
-- Frontend E2E tests with Playwright
+It runs, in order: `tsc` over the frontend, the Deno unit tests, `ruff`, `ty`, and the backend
+`pytest` suite with coverage (which includes the Playwright frontend tests). Do not use
+`--fast` as the last check before a commit; it skips `ty`, which CI always runs.
+
+| Command | What it runs |
+|---------|--------------|
+| `./test.sh` | Everything, with coverage and type checking |
+| `./test.sh --ci` | What CI runs: everything, plus XML coverage for Codecov |
+| `./test.sh --fast` | Tests without coverage, for quick iteration only |
+| `./test.sh --typecheck` | Only `ty` |
+| `./test.sh --unit` | Backend tests except the E2E files |
+| `./test.sh --e2e` | Only the backend HTTP E2E tests |
+| `./test.sh --frontend` | Only the Playwright frontend tests |
+| `./test.sh tests/test_app.py` | One file |
+
+`tsc` and the Deno unit tests run first in every mode; the options only change the backend part.
+
+### One-time setup
+
+```bash
+cd backend && uv sync && uv run playwright install chromium   # Python deps and the browser
+cd ../frontend && npm ci                                       # TypeScript, for tsc
+```
+
+Deno must be installed too. It runs the frontend unit tests because it ships the Temporal API.
+
+### Kinds of tests
+
+- **Backend unit and integration** (`backend/tests/test_*.py`): the Flask test client against
+  SQLite, usually `create_app(":memory:")` or a file in `tmp_path`. Fast, no network.
+- **Backend HTTP E2E** (`test_e2e.py`): a real server on a background thread (port 5556),
+  driven with `requests`.
+- **Frontend E2E** (`test_frontend_e2e.py`): Chromium via Playwright against the real
+  `frontend/` files. The test starts its own static server and its own backend on free ports.
+  Accounts are seeded straight into SQLite.
+- **Frontend unit tests** (`frontend/test/*.test.js`): `node:test` files run by Deno,
+  `deno test --allow-read frontend/test/*.test.js`.
+
+### Running a subset
+
+From `backend/`:
+
+```bash
+uv run pytest tests/test_events.py                  # one file
+uv run pytest tests/test_events.py::test_name -x    # one test, stop at the first failure
+uv run pytest -k "ritalin and batch"                # by name
+uv run pytest --lf                                  # only what failed last time
+uv run pytest tests/test_frontend_e2e.py --headed   # watch the browser
+```
+
+### Adding a test
+
+```python
+# backend/tests/test_my_feature.py
+import pytest
+from app.main import create_app
+
+@pytest.fixture()
+def client():
+    app = create_app(":memory:")
+    app.config["TESTING"] = True
+    with app.test_client() as client:
+        yield client
+
+def test_my_endpoint_rejects_missing_token(client):
+    assert client.post("/my-endpoint", json={}).status_code == 401
+```
+
+Name tests after the behaviour (`test_rejects_expired_token`), use `pytest.mark.parametrize` for
+table-style cases, and commit tests in the same commit as the code they cover.
+
+### CI
+
+`.github/workflows/ci.yml` runs `./test.sh --ci` on pushes and pull requests to `main` that
+touch `backend/` or `frontend/`, with the Python version from `mise.toml`, Deno 2 and Node 22.
+Coverage goes to Codecov. CI only runs on pull requests that target `main`.
+
+### Troubleshooting
+
+- **Playwright reports a missing browser:** run `uv run playwright install chromium`.
+- **A page loads but ignores clicks:** a JavaScript module probably failed to load, so `app.js`
+  never ran. Log `page.on("requestfailed")` and console errors. This is how a flaky test server
+  that dropped parallel module requests was found.
+- **Tests pass locally but fail in CI:** run `uv sync` and `./test.sh --ci`, and check the
+  Python version matches `mise.toml`.
 
 ## Configuration
 
