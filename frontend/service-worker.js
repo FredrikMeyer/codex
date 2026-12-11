@@ -1,4 +1,4 @@
-const CACHE = 'asthma-tracker-v53';
+const CACHE = 'asthma-tracker-v54';
 const ASSET_PATHS = [
   '.',
   'index.html',
