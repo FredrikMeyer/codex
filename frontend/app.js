@@ -1,14 +1,13 @@
 import { lastTypeKey } from './config.js';
 import { generateId, createTimestamp, sumForType, migrateToEventLog, weeklyRescueSummary, parseTabFromSearch, removeEntriesOnDate } from './tracker.js';
 import { buildReportHtml } from './report.js';
-import { loadEntries, saveEntries, loadWorkEntries, saveWorkEntries } from './storage.js';
+import { loadEntries, saveEntries } from './storage.js';
 import { todayIso, formatDate } from './dates.js';
 import { eventsToCsv } from './csv.js';
-import { toast, downloadCsv, renderAsthmaHistory, renderAsthmaChart, renderWeeklySummary, renderWorkMonth } from './ui.js';
+import { toast, downloadCsv, renderAsthmaHistory, renderAsthmaChart, renderWeeklySummary } from './ui.js';
 import { initAsthmaEditDialog, openAsthmaEditDialog } from './editDialog.js';
-import { initWorkDialog, openWorkDialog } from './workDialog.js';
-import { monthSummary, applyDayDecision, editTimestamp } from './workHours.js';
-import { initSyncService, deleteEventsFromCloud, deleteWorkEventsFromCloud } from './syncService.js';
+import { initSyncService, deleteEventsFromCloud } from './syncService.js';
+import { initWorkTab, getWorkEntries, setWorkEntries, renderWork } from './workTab.js';
 import { initRitalinTab, getRitalinEntries, setRitalinEntries, renderRitalinAll, clearRitalinCount, showRitalinToday } from './ritalinTab.js';
 
 // DOM elements
@@ -174,8 +173,7 @@ const requestedTab = parseTabFromSearch(location.search);
 if (requestedTab) activateTab(requestedTab);
 
 initRitalinTab();
-
-let workEntries = loadWorkEntries();
+initWorkTab();
 
 initAsthmaEditDialog(
   () => entries,
@@ -189,57 +187,13 @@ initAsthmaEditDialog(
   renderAll
 );
 
-// --- Work hours ---
-const workMonthEl = /** @type {HTMLElement} */ (document.getElementById('work-month'));
-const workMonthLabelEl = /** @type {HTMLElement} */ (document.getElementById('work-month-label'));
-const workPrevMonthBtn = /** @type {HTMLButtonElement} */ (document.getElementById('work-prev-month'));
-const workNextMonthBtn = /** @type {HTMLButtonElement} */ (document.getElementById('work-next-month'));
-
-let viewedWorkYear = Number(todayIso().slice(0, 4));
-let viewedWorkMonth = Number(todayIso().slice(5, 7));
-/** @type {MonthSummary | null} */
-let workSummary = null;
-
-/** @returns {void} */
-function renderWork() {
-  workSummary = monthSummary(workEntries, viewedWorkYear, viewedWorkMonth, todayIso());
-  renderWorkMonth(workSummary);
-  workMonthLabelEl.textContent = new Date(Date.UTC(viewedWorkYear, viewedWorkMonth - 1, 1))
-    .toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-}
-
-/** @param {number} deltaMonths @returns {void} */
-function stepWorkMonth(deltaMonths) {
-  const target = new Date(Date.UTC(viewedWorkYear, viewedWorkMonth - 1 + deltaMonths, 1));
-  viewedWorkYear = target.getUTCFullYear();
-  viewedWorkMonth = target.getUTCMonth() + 1;
-  renderWork();
-}
-
-workPrevMonthBtn.addEventListener('click', () => stepWorkMonth(-1));
-workNextMonthBtn.addEventListener('click', () => stepWorkMonth(1));
-
-workMonthEl.addEventListener('click', (event) => {
-  const row = /** @type {HTMLElement | null} */ (/** @type {Element} */ (event.target).closest('.work-day'));
-  const day = workSummary?.days.find((d) => d.date === row?.dataset['date']);
-  if (day) openWorkDialog(day);
-});
-
-initWorkDialog((date, decision) => {
-  const result = applyDayDecision(workEntries, date, decision, generateId(), editTimestamp());
-  workEntries = result.entries;
-  saveWorkEntries(workEntries);
-  deleteWorkEventsFromCloud(result.removedIds);
-  renderWork();
-});
-
 initSyncService({
   getEntries: () => entries,
   setEntries: (e) => { entries = e; },
   getRitalinEntries,
   setRitalinEntries,
-  getWorkEntries: () => workEntries,
-  setWorkEntries: (e) => { workEntries = e; },
+  getWorkEntries,
+  setWorkEntries,
   onSynced: (newEntries) => renderAll(newEntries),
   onRitalinSynced: renderRitalinAll,
   onWorkSynced: renderWork,
