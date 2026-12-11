@@ -1,6 +1,6 @@
-# Codebase Review – 2026-12-07 (updated 2026-12-10)
+# Codebase Review – 2026-12-07 (updated 2026-12-11)
 
-The original review (2026-12-07) was a read-through of structure, `main.py`, `repository.py`, the SQLite migration plan, `IDEAS.md` and the UI review. This update re-checks every item against `main` as of 2026-12-10 by reading the code, `git log` and the production host. It is not a verified audit: the app was not exercised beyond the test suite (298 passed, 2 skipped on the last full run, which includes #132) and the deploy checks below.
+The original review (2026-12-07) was a read-through of structure, `main.py`, `repository.py`, the SQLite migration plan, `IDEAS.md` and the UI review. This update re-checks every item against `main` as of 2026-12-11 by reading the code, `git log` and the production host. It is not a verified audit: the app was not exercised beyond the test suite (317 passed, 2 skipped on the last full run, which includes #144) and the deploy checks below.
 
 Status markers: ✅ done, 🟡 partly done, ⬜ open.
 
@@ -12,6 +12,7 @@ Status markers: ✅ done, 🟡 partly done, ⬜ open.
 - ✅ **Flaky Playwright tests fixed** (#131). The cause was the test `FrontendServer`, not the app: a single-threaded server with a backlog of 5 dropped some of the browser's parallel module requests, so `app.js` never ran. It now uses `ThreadingHTTPServer`. The E2E file went from failing in about 4 of 7 runs to 12 clean runs in a row.
 - ✅ **New operator tooling:** `./host-info.sh` prints image revision, health and uptimes as JSON (documented in `CLAUDE.md` by #133).
 - ✅ **Last unused legacy-token methods removed** from `SqliteStorage` (#132), and `host-info.sh` is documented in `CLAUDE.md` (#133). No PRs from this work remain open.
+- ✅ **Frontend split into smaller modules (#140–#144).** Details under Cleanup item 6.
 
 ## Cleanup
 
@@ -46,14 +47,20 @@ Status markers: ✅ done, 🟡 partly done, ⬜ open.
    - ⬜ `ALLOWED_ORIGINS` still defaults to `*` while `supports_credentials=True`.
    - ⬜ Still no failure when `PRODUCTION` is true and these are unset. (The one such check that exists: in production, `/status` reports `backup_not_configured` when `BACKUP_DIR` is unset.)
 
-6. ⬜ **Frontend.** `syncService.js` is now 698 lines (was 677) and still mixes DOM, passkeys, sessions, sync and recovery. `app.js` is 404 lines with the same parallel `renderAll`, `renderRitalinAll` and `renderWork`. The proposed split into auth UI, passkeys UI and sync actions has not started.
+6. ✅ **Frontend.** Done in #140–#144, as structural-only commits.
+   - `syncService.js` went from 698 to 371 lines. Upload, download and reconcile logic moved to `syncActions.js` (181 lines, no DOM access, 17 unit tests). The recovery-code flow moved to `recoveryUi.js` (92) and the passkey and session lists to `passkeysUi.js` (185).
+   - The three copies of the asthma/Ritalin/work sync code (9 module variables, 10 `initSyncService` options) are now one event-kind descriptor per kind.
+   - `app.js` went from 404 to 73 lines. Each tab has its own module: `asthmaTab.js` (181), `ritalinTab.js` (125), `workTab.js` (65). `dates.js` and `csv.js` (4 unit tests) hold the shared date and CSV helpers.
+   - Found on the way: the service worker precaches an explicit file list, and `report.js` was missing from it, so a failed module import could stop the whole app offline. Fixed, and `test/serviceWorker.test.js` now fails if any frontend module is missing from the list.
+   - ⬜ Not done: the modules still use module-level state and read the DOM when imported. The Model/Msg/update/view/effects direction discussed for the frontend has not been started. `syncService.js` still holds connection and token actions, status rendering and the `initSyncService` wiring.
+   - Not checked: offline loading in a real browser. Only the precache list is tested.
 
 ## Bad patterns
 
-- ⬜ The service-worker `CACHE` is still bumped by hand (now `v50`, was `v47`). Derive it from a content hash or version stamp.
+- ⬜ The service-worker `CACHE` is still bumped by hand (now `v59`, was `v47`), and the precache list in the same file is hand-written too (now guarded by a test). Derive both from the files on disk, or from a content hash.
 - ⬜ Sync is manual with no visible conflict story, and there are no tombstones or `deleted_at` anywhere in the code. Whether a delete can be resurrected by another device syncing down is still unchecked.
 - ⬜ `/test-protected` is still a production route (`main.py`). Remove it or gate it behind a debug flag. Note that `test_token_validation.py` uses it, so the tests need a test-only route instead.
-- ⬜ `backend/tests/test_frontend_e2e.py` has grown to about 1,500 lines (was 1,300). Split it by tab and share fixtures.
+- ⬜ `backend/tests/test_frontend_e2e.py` has grown to about 1,550 lines (was 1,300). Split it by tab and share fixtures.
 - ⬜ **Indexes: checked, and the answer is no.** `asthma_events` and `ritalin_events` have only the primary key on `id`, with no index on `code` or `(code, date)`. `work_events` has one on `code` only. Every per-user read scans the table. This is harmless at household scale but cheap to fix with `CREATE INDEX IF NOT EXISTS`.
 
 ## Open work already written down

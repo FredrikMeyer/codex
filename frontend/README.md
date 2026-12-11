@@ -5,9 +5,15 @@ Offline-friendly web application for tracking daily asthma medication usage.
 ## Files
 
 - `index.html` - Main application page
-- `app.js` - Application logic (counter, storage, CSV export)
+- `app.js` - Entry point: tab navigation, wiring the tabs to cloud sync, start-up
+- `asthmaTab.js`, `ritalinTab.js`, `workTab.js` - One module per tab: its DOM wiring, entries and rendering
+- `syncService.js` - Cloud sync card: connection, token and status
+- `syncActions.js` - Upload and download logic across event kinds (no DOM access)
+- `passkeysUi.js`, `recoveryUi.js` - Passkey, session and recovery-code UI
+- `tracker.js`, `workHours.js`, `holidays.js`, `charts.js`, `csv.js`, `dates.js` - Pure helpers
+- `storage.js`, `api.js`, `ui.js` - localStorage, backend requests, rendering
 - `styles.css` - Application styles
-- `service-worker.js` - Offline support
+- `service-worker.js` - Offline support. Every module above must be in its `ASSET_PATHS` list; `test/serviceWorker.test.js` checks this
 - `manifest.webmanifest` - PWA configuration
 
 ## Features
