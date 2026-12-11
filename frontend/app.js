@@ -2,7 +2,9 @@ import { lastTypeKey } from './config.js';
 import { generateId, createTimestamp, sumForType, migrateToEventLog, weeklyRescueSummary, parseTabFromSearch, removeEntriesOnDate } from './tracker.js';
 import { buildReportHtml } from './report.js';
 import { loadEntries, saveEntries, loadRitalinEntries, saveRitalinEntries, loadWorkEntries, saveWorkEntries } from './storage.js';
-import { toast, renderAsthmaHistory, renderAsthmaChart, renderRitalinHistory, renderRitalinChart, renderWeeklySummary, renderWorkMonth } from './ui.js';
+import { todayIso, formatDate } from './dates.js';
+import { eventsToCsv } from './csv.js';
+import { toast, downloadCsv, renderAsthmaHistory, renderAsthmaChart, renderRitalinHistory, renderRitalinChart, renderWeeklySummary, renderWorkMonth } from './ui.js';
 import { initAsthmaEditDialog, openAsthmaEditDialog, initRitalinEditDialog, openRitalinEditDialog } from './editDialog.js';
 import { initWorkDialog, openWorkDialog } from './workDialog.js';
 import { monthSummary, applyDayDecision, editTimestamp } from './workHours.js';
@@ -20,9 +22,7 @@ const doctorReportBtn = /** @type {HTMLButtonElement} */ (document.getElementByI
 const medicineTypeButtons = /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll('.medicine-type:not(.edit-asthma-type)'));
 const preventiveBtn = /** @type {HTMLButtonElement} */ (document.getElementById('preventive-toggle'));
 
-usageDate.value = typeof Temporal !== 'undefined'
-  ? Temporal.Now.plainDateISO().toString()
-  : new Date().toISOString().slice(0, 10);
+usageDate.value = todayIso();
 
 /** @type {MedicineType} */
 let selectedMedicineType = /** @type {MedicineType} */ (localStorage.getItem(lastTypeKey) || 'ventoline');
@@ -46,11 +46,6 @@ function renderAll(events) {
     toast('Entry removed');
   }, openAsthmaEditDialog);
   renderAsthmaChart(events);
-}
-
-/** @param {string} value @returns {string} */
-function formatDate(value) {
-  return Temporal.PlainDate.from(value).toString();
 }
 
 /** @param {number} value @returns {void} */
@@ -139,19 +134,7 @@ resetBtn.addEventListener('click', () => {
 });
 
 exportBtn.addEventListener('click', () => {
-  const sorted = [...entries].sort((a, b) => a.date.localeCompare(b.date) || a.timestamp.localeCompare(b.timestamp));
-  const rows = [
-    ['date', 'timestamp', 'type', 'count', 'preventive'],
-    ...sorted.map((e) => [e.date, e.timestamp, e.type, e.count, e.preventive])
-  ];
-  const csv = rows.map((r) => r.join(',')).join('\n');
-  const blob = new Blob([csv], { type: 'text/csv' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'asthma-usage.csv';
-  a.click();
-  URL.revokeObjectURL(url);
+  downloadCsv('asthma-usage.csv', eventsToCsv(entries, ['date', 'timestamp', 'type', 'count', 'preventive']));
   toast('CSV exported');
 });
 
@@ -216,9 +199,7 @@ const ritalinSaveBtn = /** @type {HTMLButtonElement} */ (document.getElementById
 const ritalinResetBtn = /** @type {HTMLButtonElement} */ (document.getElementById('ritalin-reset-day'));
 const ritalinExportBtn = /** @type {HTMLButtonElement} */ (document.getElementById('ritalin-export'));
 
-ritalinDateEl.value = typeof Temporal !== 'undefined'
-  ? Temporal.Now.plainDateISO().toString()
-  : new Date().toISOString().slice(0, 10);
+ritalinDateEl.value = todayIso();
 
 let ritalinEntries = loadRitalinEntries();
 let workEntries = loadWorkEntries();
@@ -266,19 +247,7 @@ ritalinResetBtn.addEventListener('click', () => {
 });
 
 ritalinExportBtn.addEventListener('click', () => {
-  const sorted = [...ritalinEntries].sort((a, b) => a.date.localeCompare(b.date) || a.timestamp.localeCompare(b.timestamp));
-  const rows = [
-    ['date', 'timestamp', 'count'],
-    ...sorted.map((e) => [e.date, e.timestamp, e.count])
-  ];
-  const csv = rows.map((r) => r.join(',')).join('\n');
-  const blob = new Blob([csv], { type: 'text/csv' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'ritalin-usage.csv';
-  a.click();
-  URL.revokeObjectURL(url);
+  downloadCsv('ritalin-usage.csv', eventsToCsv(ritalinEntries, ['date', 'timestamp', 'count']));
   toast('CSV exported');
 });
 
@@ -314,13 +283,6 @@ const workMonthEl = /** @type {HTMLElement} */ (document.getElementById('work-mo
 const workMonthLabelEl = /** @type {HTMLElement} */ (document.getElementById('work-month-label'));
 const workPrevMonthBtn = /** @type {HTMLButtonElement} */ (document.getElementById('work-prev-month'));
 const workNextMonthBtn = /** @type {HTMLButtonElement} */ (document.getElementById('work-next-month'));
-
-/** @returns {string} */
-function todayIso() {
-  return typeof Temporal !== 'undefined'
-    ? Temporal.Now.plainDateISO().toString()
-    : new Date().toISOString().slice(0, 10);
-}
 
 let viewedWorkYear = Number(todayIso().slice(0, 4));
 let viewedWorkMonth = Number(todayIso().slice(5, 7));
@@ -393,9 +355,7 @@ renderWork();
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
-  const today = typeof Temporal !== 'undefined'
-    ? Temporal.Now.plainDateISO().toString()
-    : new Date().toISOString().slice(0, 10);
+  const today = todayIso();
   usageDate.value = today;
   updateCountForCurrentSelection();
   ritalinDateEl.value = today;
