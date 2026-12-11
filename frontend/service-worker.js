@@ -13,6 +13,8 @@ const ASSET_PATHS = [
   'ui.js',
   'editDialog.js',
   'syncService.js',
+  'syncActions.js',
+  'report.js',
   'passkeys.js',
   'holidays.js',
   'workHours.js',
