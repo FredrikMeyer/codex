@@ -1,149 +1,9 @@
-import { lastTypeKey } from './config.js';
-import { generateId, createTimestamp, sumForType, migrateToEventLog, weeklyRescueSummary, parseTabFromSearch, removeEntriesOnDate } from './tracker.js';
-import { buildReportHtml } from './report.js';
-import { loadEntries, saveEntries } from './storage.js';
-import { todayIso, formatDate } from './dates.js';
-import { eventsToCsv } from './csv.js';
-import { toast, downloadCsv, renderAsthmaHistory, renderAsthmaChart, renderWeeklySummary } from './ui.js';
-import { initAsthmaEditDialog, openAsthmaEditDialog } from './editDialog.js';
-import { initSyncService, deleteEventsFromCloud } from './syncService.js';
-import { initWorkTab, getWorkEntries, setWorkEntries, renderWork } from './workTab.js';
+// App entry point: tab navigation, wiring the tabs to cloud sync, the service worker, and start-up.
+import { parseTabFromSearch } from './tracker.js';
+import { initSyncService } from './syncService.js';
+import { initAsthmaTab, getAsthmaEntries, setAsthmaEntries, renderAsthmaAll, clearAsthmaCount, showAsthmaToday } from './asthmaTab.js';
 import { initRitalinTab, getRitalinEntries, setRitalinEntries, renderRitalinAll, clearRitalinCount, showRitalinToday } from './ritalinTab.js';
-
-// DOM elements
-const usageDate = /** @type {HTMLInputElement} */ (document.getElementById('usage-date'));
-const countEl = /** @type {HTMLElement} */ (document.getElementById('count'));
-const incBtn = /** @type {HTMLButtonElement} */ (document.getElementById('increment'));
-const decBtn = /** @type {HTMLButtonElement} */ (document.getElementById('decrement'));
-const saveBtn = /** @type {HTMLButtonElement} */ (document.getElementById('save'));
-const resetBtn = /** @type {HTMLButtonElement} */ (document.getElementById('reset-day'));
-const exportBtn = /** @type {HTMLButtonElement} */ (document.getElementById('export'));
-const doctorReportBtn = /** @type {HTMLButtonElement} */ (document.getElementById('doctor-report'));
-const medicineTypeButtons = /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll('.medicine-type:not(.edit-asthma-type)'));
-const preventiveBtn = /** @type {HTMLButtonElement} */ (document.getElementById('preventive-toggle'));
-
-usageDate.value = todayIso();
-
-/** @type {MedicineType} */
-let selectedMedicineType = /** @type {MedicineType} */ (localStorage.getItem(lastTypeKey) || 'ventoline');
-let preventive = false;
-
-
-/** @param {string} date @returns {void} */
-function removeAsthmaDay(date) {
-  const { kept, removedIds } = removeEntriesOnDate(entries, date);
-  entries = kept;
-  saveEntries(entries);
-  deleteEventsFromCloud(removedIds);
-  renderAll(entries);
-}
-
-/** @param {UsageEvent[]} events @returns {void} */
-function renderAll(events) {
-  renderWeeklySummary(weeklyRescueSummary(events));
-  renderAsthmaHistory(events, (date) => {
-    removeAsthmaDay(date);
-    toast('Entry removed');
-  }, openAsthmaEditDialog);
-  renderAsthmaChart(events);
-}
-
-/** @param {number} value @returns {void} */
-function updateCount(value) {
-  countEl.textContent = String(value);
-}
-
-/** @returns {void} */
-function updateCountForCurrentSelection() {
-  const dateKey = formatDate(usageDate.value);
-  updateCount(sumForType(entries, dateKey, selectedMedicineType));
-}
-
-/** @returns {void} */
-function resetPreventive() {
-  preventive = false;
-  preventiveBtn.classList.remove('active');
-}
-
-let entries = loadEntries();
-const migrationKey = 'asthma-migrated-v2';
-if (!localStorage.getItem(migrationKey)) {
-  entries = migrateToEventLog(entries);
-  localStorage.setItem(migrationKey, 'true');
-  saveEntries(entries);
-}
-
-// Set active medicine type button based on stored preference
-medicineTypeButtons.forEach((btn) => {
-  if (btn.dataset['type'] === selectedMedicineType) {
-    btn.classList.add('active');
-  } else {
-    btn.classList.remove('active');
-  }
-});
-
-updateCountForCurrentSelection();
-
-medicineTypeButtons.forEach((btn) => {
-  btn.addEventListener('click', () => {
-    medicineTypeButtons.forEach((b) => b.classList.remove('active'));
-    btn.classList.add('active');
-    selectedMedicineType = /** @type {MedicineType} */ (btn.dataset['type'] || 'ventoline');
-    resetPreventive();
-    updateCountForCurrentSelection();
-  });
-});
-
-incBtn.addEventListener('click', () => {
-  const current = Number(countEl.textContent) || 0;
-  updateCount(current + 1);
-});
-
-decBtn.addEventListener('click', () => {
-  const current = Number(countEl.textContent) || 0;
-  updateCount(Math.max(0, current - 1));
-});
-
-usageDate.addEventListener('change', () => {
-  resetPreventive();
-  updateCountForCurrentSelection();
-});
-
-preventiveBtn.addEventListener('click', () => {
-  preventive = !preventive;
-  preventiveBtn.classList.toggle('active', preventive);
-});
-
-saveBtn.addEventListener('click', () => {
-  const dateKey = formatDate(usageDate.value);
-  const newCount = Number(countEl.textContent) || 0;
-  if (newCount > 0) {
-    entries.push({ id: generateId(), date: dateKey, timestamp: createTimestamp(dateKey), type: selectedMedicineType, count: newCount, preventive });
-  }
-  saveEntries(entries);
-  localStorage.setItem(lastTypeKey, selectedMedicineType);
-  updateCount(0);
-  renderAll(entries);
-  toast('Saved');
-});
-
-resetBtn.addEventListener('click', () => {
-  removeAsthmaDay(formatDate(usageDate.value));
-  updateCount(0);
-  toast('Reset for day');
-});
-
-exportBtn.addEventListener('click', () => {
-  downloadCsv('asthma-usage.csv', eventsToCsv(entries, ['date', 'timestamp', 'type', 'count', 'preventive']));
-  toast('CSV exported');
-});
-
-doctorReportBtn.addEventListener('click', () => {
-  const win = window.open('', '_blank');
-  if (!win) return;
-  win.document.write(buildReportHtml(entries));
-  win.document.close();
-});
+import { initWorkTab, getWorkEntries, setWorkEntries, renderWork } from './workTab.js';
 
 // --- Tab navigation ---
 const tabButtons = document.querySelectorAll('.tab');
@@ -172,34 +32,22 @@ tabButtons.forEach((btn) => {
 const requestedTab = parseTabFromSearch(location.search);
 if (requestedTab) activateTab(requestedTab);
 
+initAsthmaTab();
 initRitalinTab();
 initWorkTab();
 
-initAsthmaEditDialog(
-  () => entries,
-  (updatedEntries) => {
-    const date = usageDate.value;
-    const previousTotal = sumForType(entries, date, selectedMedicineType);
-    const updatedTotal = sumForType(updatedEntries, date, selectedMedicineType);
-    entries = updatedEntries;
-    if (updatedTotal !== previousTotal) updateCount(updatedTotal);
-  },
-  renderAll
-);
-
 initSyncService({
-  getEntries: () => entries,
-  setEntries: (e) => { entries = e; },
+  getEntries: getAsthmaEntries,
+  setEntries: setAsthmaEntries,
   getRitalinEntries,
   setRitalinEntries,
   getWorkEntries,
   setWorkEntries,
-  onSynced: (newEntries) => renderAll(newEntries),
+  onSynced: renderAsthmaAll,
   onRitalinSynced: renderRitalinAll,
   onWorkSynced: renderWork,
   onLocalDataCleared: () => {
-    updateCount(0);
-    renderAll(entries);
+    clearAsthmaCount();
     clearRitalinCount();
     renderWork();
   }
@@ -214,14 +62,12 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-renderAll(entries);
+renderAsthmaAll(getAsthmaEntries());
 renderWork();
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
-  const today = todayIso();
-  usageDate.value = today;
-  updateCountForCurrentSelection();
+  showAsthmaToday();
   showRitalinToday();
   renderWork();
 });
