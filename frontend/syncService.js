@@ -1,9 +1,12 @@
-import { reconcile, unsyncedEntries } from './tracker.js';
+import { makeEventKind, pendingUploads, hasNothingToUpload, uploadPending, downloadAll } from './syncActions.js';
 import { saveEntries, saveRitalinEntries, saveWorkEntries, getToken, setToken, clearToken, hasToken, loadAsthmaSyncedIds, saveAsthmaSyncedIds, loadRitalinSyncedIds, saveRitalinSyncedIds, loadWorkSyncedIds, saveWorkSyncedIds } from './storage.js';
 import { apiGenerateCode, apiGenerateToken, apiFetchCode, apiUploadEvents, apiDownloadEvents, apiUploadRitalinEvents, apiDownloadRitalinEvents, apiDeleteEvents, apiDeleteRitalinEvents, apiUploadWorkEvents, apiDownloadWorkEvents, apiDeleteWorkEvents, apiFetchStatus } from './api.js';
 import { toast, updateSyncStatus as renderSyncStatus, renderBackendWarning } from './ui.js';
 import { backendWarning } from './backendStatus.js';
 import { activateRecoveryCodes, codeSignInEnabled, createRecoveryCodes, listPasskeys, listSessions, passkeysSupported, redeemRecoveryCode, registerPasskey, removePasskey, renamePasskey, revokeSession, signInWithPasskey } from './passkeys.js';
+
+/** @typedef {import('./syncActions.js').EventKind} EventKind */
+/** @template {UsageEvent | RitalinEvent | WorkEvent} T @typedef {import('./syncActions.js').EventKindSpec<T>} EventKindSpec */
 
 // DOM elements
 const syncStatusText = document.getElementById('sync-status-text');
@@ -46,50 +49,6 @@ if (syncCollapses.length > 0) {
   mobile.addEventListener('change', applyCollapse);
 }
 
-/**
- * What sync needs to know about one kind of event, with the type of the
- * events hidden behind closures so the kinds can live in one array.
- *
- * @typedef {Object} EventKind
- * @property {keyof EventCounts} name
- * @property {() => PendingUpload} prepareUpload
- * @property {(token: string) => Promise<() => AppliedDownload>} download
- *   Fetches the cloud events; the returned function reconciles them into local storage.
- * @property {(token: string, ids: string[]) => Promise<void>} remove
- * @property {() => void} clearLocal
- */
-
-/**
- * @typedef {Object} PendingUpload
- * @property {number} count
- * @property {(token: string) => Promise<UploadResult>} upload
- * @property {() => void} markSynced
- */
-
-/** @typedef {{ added: number, removed: number }} AppliedDownload */
-
-/** @typedef {{ asthma: number, ritalin: number, work: number }} EventCounts */
-
-/**
- * @template {UsageEvent | RitalinEvent | WorkEvent} T
- * @typedef {Object} EventKindSpec
- * @property {keyof EventCounts} name
- * @property {(entries: T[]) => void} saveEntries
- * @property {() => Set<string>} loadSyncedIds
- * @property {(ids: Set<string>) => void} saveSyncedIds
- * @property {(token: string, events: T[]) => Promise<UploadResult>} apiUpload
- * @property {(token: string) => Promise<{ events: T[] }>} apiDownload
- * @property {(token: string, ids: string[]) => Promise<void>} apiDelete
- */
-
-/**
- * @template {UsageEvent | RitalinEvent | WorkEvent} T
- * @typedef {Object} EventKindBinding
- * @property {() => T[]} getEntries
- * @property {(entries: T[]) => void} setEntries
- * @property {(entries: T[]) => void} onSynced
- */
-
 /** @type {{ asthma: EventKindSpec<UsageEvent>, ritalin: EventKindSpec<RitalinEvent>, work: EventKindSpec<WorkEvent> }} */
 const eventKindSpecs = {
   asthma: {
@@ -120,47 +79,6 @@ const eventKindSpecs = {
     apiDelete: apiDeleteWorkEvents
   }
 };
-
-const noUpload = { successCount: 0, errorCount: 0 };
-
-/**
- * @template {UsageEvent | RitalinEvent | WorkEvent} T
- * @param {EventKindSpec<T>} spec
- * @param {EventKindBinding<T>} binding
- * @returns {EventKind}
- */
-function makeEventKind(spec, { getEntries, setEntries, onSynced }) {
-  return {
-    name: spec.name,
-    prepareUpload() {
-      const syncedIds = spec.loadSyncedIds();
-      const pending = unsyncedEntries(getEntries(), syncedIds);
-      return {
-        count: pending.length,
-        upload: (token) => pending.length > 0 ? spec.apiUpload(token, pending) : Promise.resolve(noUpload),
-        markSynced: () => spec.saveSyncedIds(new Set([...syncedIds, ...pending.map((e) => e.id)]))
-      };
-    },
-    async download(token) {
-      const { events } = await spec.apiDownload(token);
-      return () => {
-        const { entries, added, removed } = reconcile(getEntries(), events, spec.loadSyncedIds());
-        if (added > 0 || removed > 0) {
-          setEntries(entries);
-          spec.saveEntries(entries);
-          onSynced(entries);
-        }
-        spec.saveSyncedIds(new Set(events.map((e) => e.id)));
-        return { added, removed };
-      };
-    },
-    remove: (token, ids) => spec.apiDelete(token, ids),
-    clearLocal() {
-      setEntries([]);
-      spec.saveEntries([]);
-    }
-  };
-}
 
 /** @type {EventKind[]} */
 let eventKinds = [];
@@ -449,40 +367,6 @@ async function showCode() {
   }
 }
 
-/**
- * @param {EventCounts} counts
- * @returns {string}
- */
-function describeCombinedCount({ asthma, ritalin, work }) {
-  const parts = [];
-  if (asthma > 0) parts.push(`${asthma} asthma`);
-  if (ritalin > 0) parts.push(`${ritalin} ritalin`);
-  if (work > 0) parts.push(`${work} work`);
-  const noun = (asthma + ritalin + work) === 1 ? 'event' : 'events';
-  return `${parts.join(' + ')} ${noun}`;
-}
-
-/**
- * @param {EventCounts} added
- * @param {number} removed
- * @returns {string}
- */
-function describeDownload(added, removed) {
-  const parts = [];
-  if (added.asthma + added.ritalin + added.work > 0) parts.push(`Synced ${describeCombinedCount(added)} from cloud`);
-  if (removed > 0) parts.push(`Removed ${removed} deleted on another device`);
-  return parts.length === 0 ? 'Already in sync' : `✓ ${parts.join('. ')}`;
-}
-
-/**
- * @param {EventKind[]} kinds
- * @param {number[]} values  One value per kind, in order.
- * @returns {EventCounts}
- */
-function countsByKind(kinds, values) {
-  return /** @type {EventCounts} */ (Object.fromEntries(kinds.map((kind, i) => [kind.name, values[i]])));
-}
-
 /** @returns {Promise<void>} */
 async function syncToCloud() {
   const token = getToken();
@@ -491,9 +375,9 @@ async function syncToCloud() {
     return;
   }
 
-  const pending = eventKinds.map((kind) => kind.prepareUpload());
+  const pending = pendingUploads(eventKinds);
 
-  if (pending.every((p) => p.count === 0)) {
+  if (hasNothingToUpload(pending)) {
     toast('Nothing new to sync');
     return;
   }
@@ -502,19 +386,7 @@ async function syncToCloud() {
     syncToCloudBtn.disabled = true;
     syncToCloudBtn.textContent = 'Syncing...';
 
-    const results = await Promise.all(pending.map((p) => p.upload(token)));
-    pending.forEach((p) => p.markSynced());
-
-    const totalErrors = results.reduce((sum, r) => sum + r.errorCount, 0);
-    const totalSuccess = results.reduce((sum, r) => sum + r.successCount, 0);
-
-    if (totalErrors === 0) {
-      toast(`✓ Synced ${describeCombinedCount(countsByKind(eventKinds, results.map((r) => r.successCount)))} to cloud`);
-    } else if (totalSuccess > 0) {
-      toast(`⚠ Synced ${totalSuccess} events, ${totalErrors} failed`);
-    } else {
-      toast('✗ Sync failed. Check your connection.');
-    }
+    toast(await uploadPending(eventKinds, pending, token));
   } catch (error) {
     toast('Sync failed. Check your connection.');
     console.error('Sync error:', error);
@@ -537,13 +409,7 @@ async function syncFromCloud() {
     syncFromCloudBtn.disabled = true;
     syncFromCloudBtn.textContent = 'Syncing...';
 
-    const downloads = await Promise.all(eventKinds.map((kind) => kind.download(token)));
-    const applied = downloads.map((apply) => apply());
-
-    toast(describeDownload(
-      countsByKind(eventKinds, applied.map((a) => a.added)),
-      applied.reduce((sum, a) => sum + a.removed, 0)
-    ));
+    toast(await downloadAll(eventKinds, token));
   } catch (error) {
     toast(/** @type {Error} */ (error).message || 'Sync failed. Check your connection.');
     console.error('Sync from cloud error:', error);

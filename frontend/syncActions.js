@@ -1,0 +1,181 @@
+// Sync logic across event kinds (asthma, Ritalin, work): what to upload, how to
+// reconcile a download, and the messages to show. No DOM access; callers inject storage and API.
+import { reconcile, unsyncedEntries } from './tracker.js';
+
+/**
+ * What sync needs to know about one kind of event, with the type of the
+ * events hidden behind closures so the kinds can live in one array.
+ *
+ * @typedef {Object} EventKind
+ * @property {keyof EventCounts} name
+ * @property {() => PendingUpload} prepareUpload
+ * @property {(token: string) => Promise<() => AppliedDownload>} download
+ *   Fetches the cloud events; the returned function reconciles them into local storage.
+ * @property {(token: string, ids: string[]) => Promise<void>} remove
+ * @property {() => void} clearLocal
+ */
+
+/**
+ * @typedef {Object} PendingUpload
+ * @property {number} count
+ * @property {(token: string) => Promise<UploadResult>} upload
+ * @property {() => void} markSynced
+ */
+
+/** @typedef {{ added: number, removed: number }} AppliedDownload */
+
+/** @typedef {{ asthma: number, ritalin: number, work: number }} EventCounts */
+
+/**
+ * @template {UsageEvent | RitalinEvent | WorkEvent} T
+ * @typedef {Object} EventKindSpec
+ * @property {keyof EventCounts} name
+ * @property {(entries: T[]) => void} saveEntries
+ * @property {() => Set<string>} loadSyncedIds
+ * @property {(ids: Set<string>) => void} saveSyncedIds
+ * @property {(token: string, events: T[]) => Promise<UploadResult>} apiUpload
+ * @property {(token: string) => Promise<{ events: T[] }>} apiDownload
+ * @property {(token: string, ids: string[]) => Promise<void>} apiDelete
+ */
+
+/**
+ * @template {UsageEvent | RitalinEvent | WorkEvent} T
+ * @typedef {Object} EventKindBinding
+ * @property {() => T[]} getEntries
+ * @property {(entries: T[]) => void} setEntries
+ * @property {(entries: T[]) => void} onSynced
+ */
+
+const noUpload = { successCount: 0, errorCount: 0 };
+
+/**
+ * @template {UsageEvent | RitalinEvent | WorkEvent} T
+ * @param {EventKindSpec<T>} spec
+ * @param {EventKindBinding<T>} binding
+ * @returns {EventKind}
+ */
+export function makeEventKind(spec, { getEntries, setEntries, onSynced }) {
+  return {
+    name: spec.name,
+    prepareUpload() {
+      const syncedIds = spec.loadSyncedIds();
+      const pending = unsyncedEntries(getEntries(), syncedIds);
+      return {
+        count: pending.length,
+        upload: (token) => pending.length > 0 ? spec.apiUpload(token, pending) : Promise.resolve(noUpload),
+        markSynced: () => spec.saveSyncedIds(new Set([...syncedIds, ...pending.map((e) => e.id)]))
+      };
+    },
+    async download(token) {
+      const { events } = await spec.apiDownload(token);
+      return () => {
+        const { entries, added, removed } = reconcile(getEntries(), events, spec.loadSyncedIds());
+        if (added > 0 || removed > 0) {
+          setEntries(entries);
+          spec.saveEntries(entries);
+          onSynced(entries);
+        }
+        spec.saveSyncedIds(new Set(events.map((e) => e.id)));
+        return { added, removed };
+      };
+    },
+    remove: (token, ids) => spec.apiDelete(token, ids),
+    clearLocal() {
+      setEntries([]);
+      spec.saveEntries([]);
+    }
+  };
+}
+
+/**
+ * @param {EventCounts} counts
+ * @returns {string}
+ */
+export function describeCombinedCount({ asthma, ritalin, work }) {
+  const parts = [];
+  if (asthma > 0) parts.push(`${asthma} asthma`);
+  if (ritalin > 0) parts.push(`${ritalin} ritalin`);
+  if (work > 0) parts.push(`${work} work`);
+  const noun = (asthma + ritalin + work) === 1 ? 'event' : 'events';
+  return `${parts.join(' + ')} ${noun}`;
+}
+
+/**
+ * @param {EventCounts} added
+ * @param {number} removed
+ * @returns {string}
+ */
+export function describeDownload(added, removed) {
+  const parts = [];
+  if (added.asthma + added.ritalin + added.work > 0) parts.push(`Synced ${describeCombinedCount(added)} from cloud`);
+  if (removed > 0) parts.push(`Removed ${removed} deleted on another device`);
+  return parts.length === 0 ? 'Already in sync' : `✓ ${parts.join('. ')}`;
+}
+
+/**
+ * @param {EventKind[]} kinds
+ * @param {number[]} values  One value per kind, in order.
+ * @returns {EventCounts}
+ */
+function countsByKind(kinds, values) {
+  return kinds.reduce(
+    (counts, kind, i) => ({ ...counts, [kind.name]: values[i] }),
+    /** @type {EventCounts} */ ({ asthma: 0, ritalin: 0, work: 0 })
+  );
+}
+
+/**
+ * @param {EventKind[]} kinds
+ * @returns {PendingUpload[]}
+ */
+export function pendingUploads(kinds) {
+  return kinds.map((kind) => kind.prepareUpload());
+}
+
+/**
+ * @param {PendingUpload[]} pending
+ * @returns {boolean}
+ */
+export function hasNothingToUpload(pending) {
+  return pending.every((p) => p.count === 0);
+}
+
+/**
+ * Uploads the pending events and records them as synced. Rejects if any upload request fails.
+ *
+ * @param {EventKind[]} kinds
+ * @param {PendingUpload[]} pending  One per kind, from {@link pendingUploads}.
+ * @param {string} token
+ * @returns {Promise<string>} The message to show the user.
+ */
+export async function uploadPending(kinds, pending, token) {
+  const results = await Promise.all(pending.map((p) => p.upload(token)));
+  pending.forEach((p) => p.markSynced());
+
+  const totalErrors = results.reduce((sum, r) => sum + r.errorCount, 0);
+  const totalSuccess = results.reduce((sum, r) => sum + r.successCount, 0);
+
+  if (totalErrors === 0) {
+    return `✓ Synced ${describeCombinedCount(countsByKind(kinds, results.map((r) => r.successCount)))} to cloud`;
+  }
+  return totalSuccess > 0
+    ? `⚠ Synced ${totalSuccess} events, ${totalErrors} failed`
+    : '✗ Sync failed. Check your connection.';
+}
+
+/**
+ * Downloads every kind, then reconciles each into local storage. Rejects if any download fails,
+ * before anything local has changed.
+ *
+ * @param {EventKind[]} kinds
+ * @param {string} token
+ * @returns {Promise<string>} The message to show the user.
+ */
+export async function downloadAll(kinds, token) {
+  const downloads = await Promise.all(kinds.map((kind) => kind.download(token)));
+  const applied = downloads.map((apply) => apply());
+  return describeDownload(
+    countsByKind(kinds, applied.map((a) => a.added)),
+    applied.reduce((sum, a) => sum + a.removed, 0)
+  );
+}
