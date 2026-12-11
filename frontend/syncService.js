@@ -46,24 +46,124 @@ if (syncCollapses.length > 0) {
   mobile.addEventListener('change', applyCollapse);
 }
 
-/** @type {(() => UsageEvent[]) | undefined} */
-let _getEntries;
-/** @type {((entries: UsageEvent[]) => void) | undefined} */
-let _setEntries;
-/** @type {(() => RitalinEvent[]) | undefined} */
-let _getRitalinEntries;
-/** @type {((entries: RitalinEvent[]) => void) | undefined} */
-let _setRitalinEntries;
-/** @type {(() => WorkEvent[]) | undefined} */
-let _getWorkEntries;
-/** @type {((entries: WorkEvent[]) => void) | undefined} */
-let _setWorkEntries;
-/** @type {((entries: UsageEvent[]) => void) | undefined} */
-let _onSynced;
-/** @type {((entries: RitalinEvent[]) => void) | undefined} */
-let _onRitalinSynced;
-/** @type {((entries: WorkEvent[]) => void) | undefined} */
-let _onWorkSynced;
+/**
+ * What sync needs to know about one kind of event, with the type of the
+ * events hidden behind closures so the kinds can live in one array.
+ *
+ * @typedef {Object} EventKind
+ * @property {keyof EventCounts} name
+ * @property {() => PendingUpload} prepareUpload
+ * @property {(token: string) => Promise<() => AppliedDownload>} download
+ *   Fetches the cloud events; the returned function reconciles them into local storage.
+ * @property {(token: string, ids: string[]) => Promise<void>} remove
+ * @property {() => void} clearLocal
+ */
+
+/**
+ * @typedef {Object} PendingUpload
+ * @property {number} count
+ * @property {(token: string) => Promise<UploadResult>} upload
+ * @property {() => void} markSynced
+ */
+
+/** @typedef {{ added: number, removed: number }} AppliedDownload */
+
+/** @typedef {{ asthma: number, ritalin: number, work: number }} EventCounts */
+
+/**
+ * @template {UsageEvent | RitalinEvent | WorkEvent} T
+ * @typedef {Object} EventKindSpec
+ * @property {keyof EventCounts} name
+ * @property {(entries: T[]) => void} saveEntries
+ * @property {() => Set<string>} loadSyncedIds
+ * @property {(ids: Set<string>) => void} saveSyncedIds
+ * @property {(token: string, events: T[]) => Promise<UploadResult>} apiUpload
+ * @property {(token: string) => Promise<{ events: T[] }>} apiDownload
+ * @property {(token: string, ids: string[]) => Promise<void>} apiDelete
+ */
+
+/**
+ * @template {UsageEvent | RitalinEvent | WorkEvent} T
+ * @typedef {Object} EventKindBinding
+ * @property {() => T[]} getEntries
+ * @property {(entries: T[]) => void} setEntries
+ * @property {(entries: T[]) => void} onSynced
+ */
+
+/** @type {{ asthma: EventKindSpec<UsageEvent>, ritalin: EventKindSpec<RitalinEvent>, work: EventKindSpec<WorkEvent> }} */
+const eventKindSpecs = {
+  asthma: {
+    name: 'asthma',
+    saveEntries,
+    loadSyncedIds: loadAsthmaSyncedIds,
+    saveSyncedIds: saveAsthmaSyncedIds,
+    apiUpload: apiUploadEvents,
+    apiDownload: apiDownloadEvents,
+    apiDelete: apiDeleteEvents
+  },
+  ritalin: {
+    name: 'ritalin',
+    saveEntries: saveRitalinEntries,
+    loadSyncedIds: loadRitalinSyncedIds,
+    saveSyncedIds: saveRitalinSyncedIds,
+    apiUpload: apiUploadRitalinEvents,
+    apiDownload: apiDownloadRitalinEvents,
+    apiDelete: apiDeleteRitalinEvents
+  },
+  work: {
+    name: 'work',
+    saveEntries: saveWorkEntries,
+    loadSyncedIds: loadWorkSyncedIds,
+    saveSyncedIds: saveWorkSyncedIds,
+    apiUpload: apiUploadWorkEvents,
+    apiDownload: apiDownloadWorkEvents,
+    apiDelete: apiDeleteWorkEvents
+  }
+};
+
+const noUpload = { successCount: 0, errorCount: 0 };
+
+/**
+ * @template {UsageEvent | RitalinEvent | WorkEvent} T
+ * @param {EventKindSpec<T>} spec
+ * @param {EventKindBinding<T>} binding
+ * @returns {EventKind}
+ */
+function makeEventKind(spec, { getEntries, setEntries, onSynced }) {
+  return {
+    name: spec.name,
+    prepareUpload() {
+      const syncedIds = spec.loadSyncedIds();
+      const pending = unsyncedEntries(getEntries(), syncedIds);
+      return {
+        count: pending.length,
+        upload: (token) => pending.length > 0 ? spec.apiUpload(token, pending) : Promise.resolve(noUpload),
+        markSynced: () => spec.saveSyncedIds(new Set([...syncedIds, ...pending.map((e) => e.id)]))
+      };
+    },
+    async download(token) {
+      const { events } = await spec.apiDownload(token);
+      return () => {
+        const { entries, added, removed } = reconcile(getEntries(), events, spec.loadSyncedIds());
+        if (added > 0 || removed > 0) {
+          setEntries(entries);
+          spec.saveEntries(entries);
+          onSynced(entries);
+        }
+        spec.saveSyncedIds(new Set(events.map((e) => e.id)));
+        return { added, removed };
+      };
+    },
+    remove: (token, ids) => spec.apiDelete(token, ids),
+    clearLocal() {
+      setEntries([]);
+      spec.saveEntries([]);
+    }
+  };
+}
+
+/** @type {EventKind[]} */
+let eventKinds = [];
 /** @type {(() => void) | undefined} */
 let _onLocalDataCleared;
 let passkeyListRequest = 0;
@@ -296,12 +396,7 @@ async function completeSetup() {
 /** @returns {void} */
 function clearLocalData() {
   if (confirm('Clear all local data on this device? Your cloud data is unaffected. You can sync it back afterwards.')) {
-    if (_setEntries) _setEntries([]);
-    saveEntries([]);
-    if (_setRitalinEntries) _setRitalinEntries([]);
-    saveRitalinEntries([]);
-    if (_setWorkEntries) _setWorkEntries([]);
-    saveWorkEntries([]);
+    eventKinds.forEach((kind) => kind.clearLocal());
     if (_onLocalDataCleared) _onLocalDataCleared();
     toast('Local data cleared');
   }
@@ -354,8 +449,6 @@ async function showCode() {
   }
 }
 
-/** @typedef {{ asthma: number, ritalin: number, work: number }} EventCounts */
-
 /**
  * @param {EventCounts} counts
  * @returns {string}
@@ -381,6 +474,15 @@ function describeDownload(added, removed) {
   return parts.length === 0 ? 'Already in sync' : `✓ ${parts.join('. ')}`;
 }
 
+/**
+ * @param {EventKind[]} kinds
+ * @param {number[]} values  One value per kind, in order.
+ * @returns {EventCounts}
+ */
+function countsByKind(kinds, values) {
+  return /** @type {EventCounts} */ (Object.fromEntries(kinds.map((kind, i) => [kind.name, values[i]])));
+}
+
 /** @returns {Promise<void>} */
 async function syncToCloud() {
   const token = getToken();
@@ -389,14 +491,9 @@ async function syncToCloud() {
     return;
   }
 
-  const asthmaSyncedIds = loadAsthmaSyncedIds();
-  const ritalinSyncedIds = loadRitalinSyncedIds();
-  const workSyncedIds = loadWorkSyncedIds();
-  const asthmaEntries = unsyncedEntries(_getEntries ? _getEntries() : [], asthmaSyncedIds);
-  const ritalinEntries = unsyncedEntries(_getRitalinEntries ? _getRitalinEntries() : [], ritalinSyncedIds);
-  const workEntries = unsyncedEntries(_getWorkEntries ? _getWorkEntries() : [], workSyncedIds);
+  const pending = eventKinds.map((kind) => kind.prepareUpload());
 
-  if (asthmaEntries.length === 0 && ritalinEntries.length === 0 && workEntries.length === 0) {
+  if (pending.every((p) => p.count === 0)) {
     toast('Nothing new to sync');
     return;
   }
@@ -405,27 +502,14 @@ async function syncToCloud() {
     syncToCloudBtn.disabled = true;
     syncToCloudBtn.textContent = 'Syncing...';
 
-    const asthmaUpload = asthmaEntries.length > 0
-      ? apiUploadEvents(token, asthmaEntries)
-      : Promise.resolve({ successCount: 0, errorCount: 0 });
-    const ritalinUpload = ritalinEntries.length > 0
-      ? apiUploadRitalinEvents(token, ritalinEntries)
-      : Promise.resolve({ successCount: 0, errorCount: 0 });
+    const results = await Promise.all(pending.map((p) => p.upload(token)));
+    pending.forEach((p) => p.markSynced());
 
-    const workUpload = workEntries.length > 0
-      ? apiUploadWorkEvents(token, workEntries)
-      : Promise.resolve({ successCount: 0, errorCount: 0 });
-
-    const [asthmaResult, ritalinResult, workResult] = await Promise.all([asthmaUpload, ritalinUpload, workUpload]);
-    saveAsthmaSyncedIds(new Set([...asthmaSyncedIds, ...asthmaEntries.map((e) => e.id)]));
-    saveRitalinSyncedIds(new Set([...ritalinSyncedIds, ...ritalinEntries.map((e) => e.id)]));
-    saveWorkSyncedIds(new Set([...workSyncedIds, ...workEntries.map((e) => e.id)]));
-
-    const totalErrors = asthmaResult.errorCount + ritalinResult.errorCount + workResult.errorCount;
-    const totalSuccess = asthmaResult.successCount + ritalinResult.successCount + workResult.successCount;
+    const totalErrors = results.reduce((sum, r) => sum + r.errorCount, 0);
+    const totalSuccess = results.reduce((sum, r) => sum + r.successCount, 0);
 
     if (totalErrors === 0) {
-      toast(`✓ Synced ${describeCombinedCount({ asthma: asthmaResult.successCount, ritalin: ritalinResult.successCount, work: workResult.successCount })} to cloud`);
+      toast(`✓ Synced ${describeCombinedCount(countsByKind(eventKinds, results.map((r) => r.successCount)))} to cloud`);
     } else if (totalSuccess > 0) {
       toast(`⚠ Synced ${totalSuccess} events, ${totalErrors} failed`);
     } else {
@@ -453,39 +537,12 @@ async function syncFromCloud() {
     syncFromCloudBtn.disabled = true;
     syncFromCloudBtn.textContent = 'Syncing...';
 
-    const [asthmaData, ritalinData, workData] = await Promise.all([
-      apiDownloadEvents(token),
-      apiDownloadRitalinEvents(token),
-      apiDownloadWorkEvents(token)
-    ]);
-
-    const asthma = reconcile(_getEntries ? _getEntries() : [], asthmaData.events, loadAsthmaSyncedIds());
-    if (asthma.added > 0 || asthma.removed > 0) {
-      if (_setEntries) _setEntries(asthma.entries);
-      saveEntries(asthma.entries);
-      if (_onSynced) _onSynced(asthma.entries);
-    }
-    saveAsthmaSyncedIds(new Set(asthmaData.events.map((e) => e.id)));
-
-    const ritalin = reconcile(_getRitalinEntries ? _getRitalinEntries() : [], ritalinData.events, loadRitalinSyncedIds());
-    if (ritalin.added > 0 || ritalin.removed > 0) {
-      if (_setRitalinEntries) _setRitalinEntries(ritalin.entries);
-      saveRitalinEntries(ritalin.entries);
-      if (_onRitalinSynced) _onRitalinSynced(ritalin.entries);
-    }
-    saveRitalinSyncedIds(new Set(ritalinData.events.map((e) => e.id)));
-
-    const work = reconcile(_getWorkEntries ? _getWorkEntries() : [], workData.events, loadWorkSyncedIds());
-    if (work.added > 0 || work.removed > 0) {
-      if (_setWorkEntries) _setWorkEntries(work.entries);
-      saveWorkEntries(work.entries);
-      if (_onWorkSynced) _onWorkSynced(work.entries);
-    }
-    saveWorkSyncedIds(new Set(workData.events.map((e) => e.id)));
+    const downloads = await Promise.all(eventKinds.map((kind) => kind.download(token)));
+    const applied = downloads.map((apply) => apply());
 
     toast(describeDownload(
-      { asthma: asthma.added, ritalin: ritalin.added, work: work.added },
-      asthma.removed + ritalin.removed + work.removed
+      countsByKind(eventKinds, applied.map((a) => a.added)),
+      applied.reduce((sum, a) => sum + a.removed, 0)
     ));
   } catch (error) {
     toast(/** @type {Error} */ (error).message || 'Sync failed. Check your connection.');
@@ -498,49 +555,29 @@ async function syncFromCloud() {
 }
 
 /**
+ * @param {EventKindSpec<any>} spec
  * @param {string[]} ids
  * @returns {Promise<void>}
  */
-export async function deleteEventsFromCloud(ids) {
+async function deleteFromCloud(spec, ids) {
   const token = getToken();
   if (!token || ids.length === 0) return;
   try {
-    await apiDeleteEvents(token, ids);
+    await spec.apiDelete(token, ids);
   } catch (error) {
     toast('Deleted locally, but cloud delete failed. Sync may restore this event.');
-    console.error('Failed to delete events from cloud:', { ids, error });
+    console.error(`Failed to delete ${spec.name} events from cloud:`, { ids, error });
   }
 }
 
-/**
- * @param {string[]} ids
- * @returns {Promise<void>}
- */
-export async function deleteRitalinEventsFromCloud(ids) {
-  const token = getToken();
-  if (!token || ids.length === 0) return;
-  try {
-    await apiDeleteRitalinEvents(token, ids);
-  } catch (error) {
-    toast('Deleted locally, but cloud delete failed. Sync may restore this event.');
-    console.error('Failed to delete ritalin events from cloud:', { ids, error });
-  }
-}
+/** @param {string[]} ids @returns {Promise<void>} */
+export const deleteEventsFromCloud = (ids) => deleteFromCloud(eventKindSpecs.asthma, ids);
 
-/**
- * @param {string[]} ids
- * @returns {Promise<void>}
- */
-export async function deleteWorkEventsFromCloud(ids) {
-  const token = getToken();
-  if (!token || ids.length === 0) return;
-  try {
-    await apiDeleteWorkEvents(token, ids);
-  } catch (error) {
-    toast('Deleted locally, but cloud delete failed. Sync may restore this event.');
-    console.error('Failed to delete work events from cloud:', { ids, error });
-  }
-}
+/** @param {string[]} ids @returns {Promise<void>} */
+export const deleteRitalinEventsFromCloud = (ids) => deleteFromCloud(eventKindSpecs.ritalin, ids);
+
+/** @param {string[]} ids @returns {Promise<void>} */
+export const deleteWorkEventsFromCloud = (ids) => deleteFromCloud(eventKindSpecs.work, ids);
 
 /**
  * @typedef {Object} SyncServiceOptions
@@ -561,15 +598,11 @@ export async function deleteWorkEventsFromCloud(ids) {
  * @returns {void}
  */
 export function initSyncService({ getEntries, setEntries, getRitalinEntries, setRitalinEntries, getWorkEntries, setWorkEntries, onSynced, onRitalinSynced, onWorkSynced, onLocalDataCleared }) {
-  _getEntries = getEntries;
-  _setEntries = setEntries;
-  _getRitalinEntries = getRitalinEntries;
-  _setRitalinEntries = setRitalinEntries;
-  _getWorkEntries = getWorkEntries;
-  _setWorkEntries = setWorkEntries;
-  _onSynced = onSynced;
-  _onRitalinSynced = onRitalinSynced;
-  _onWorkSynced = onWorkSynced;
+  eventKinds = [
+    makeEventKind(eventKindSpecs.asthma, { getEntries, setEntries, onSynced }),
+    makeEventKind(eventKindSpecs.ritalin, { getEntries: getRitalinEntries, setEntries: setRitalinEntries, onSynced: onRitalinSynced }),
+    makeEventKind(eventKindSpecs.work, { getEntries: getWorkEntries, setEntries: setWorkEntries, onSynced: onWorkSynced })
+  ];
   _onLocalDataCleared = onLocalDataCleared;
 
   generateCodeBtn.addEventListener('click', generateCode);
