@@ -1,4 +1,4 @@
-const CACHE = 'asthma-tracker-v56';
+const CACHE = 'asthma-tracker-v59';
 const ASSET_PATHS = [
   '.',
   'index.html',
@@ -12,6 +12,9 @@ const ASSET_PATHS = [
   'charts.js',
   'ui.js',
   'dates.js',
+  'asthmaTab.js',
+  'ritalinTab.js',
+  'workTab.js',
   'csv.js',
   'editDialog.js',
   'syncService.js',
