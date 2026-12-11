@@ -1,14 +1,15 @@
 import { lastTypeKey } from './config.js';
 import { generateId, createTimestamp, sumForType, migrateToEventLog, weeklyRescueSummary, parseTabFromSearch, removeEntriesOnDate } from './tracker.js';
 import { buildReportHtml } from './report.js';
-import { loadEntries, saveEntries, loadRitalinEntries, saveRitalinEntries, loadWorkEntries, saveWorkEntries } from './storage.js';
+import { loadEntries, saveEntries, loadWorkEntries, saveWorkEntries } from './storage.js';
 import { todayIso, formatDate } from './dates.js';
 import { eventsToCsv } from './csv.js';
-import { toast, downloadCsv, renderAsthmaHistory, renderAsthmaChart, renderRitalinHistory, renderRitalinChart, renderWeeklySummary, renderWorkMonth } from './ui.js';
-import { initAsthmaEditDialog, openAsthmaEditDialog, initRitalinEditDialog, openRitalinEditDialog } from './editDialog.js';
+import { toast, downloadCsv, renderAsthmaHistory, renderAsthmaChart, renderWeeklySummary, renderWorkMonth } from './ui.js';
+import { initAsthmaEditDialog, openAsthmaEditDialog } from './editDialog.js';
 import { initWorkDialog, openWorkDialog } from './workDialog.js';
 import { monthSummary, applyDayDecision, editTimestamp } from './workHours.js';
-import { initSyncService, deleteEventsFromCloud, deleteRitalinEventsFromCloud, deleteWorkEventsFromCloud } from './syncService.js';
+import { initSyncService, deleteEventsFromCloud, deleteWorkEventsFromCloud } from './syncService.js';
+import { initRitalinTab, getRitalinEntries, setRitalinEntries, renderRitalinAll, clearRitalinCount, showRitalinToday } from './ritalinTab.js';
 
 // DOM elements
 const usageDate = /** @type {HTMLInputElement} */ (document.getElementById('usage-date'));
@@ -172,87 +173,9 @@ tabButtons.forEach((btn) => {
 const requestedTab = parseTabFromSearch(location.search);
 if (requestedTab) activateTab(requestedTab);
 
-/** @param {string} date @returns {void} */
-function removeRitalinDay(date) {
-  const { kept, removedIds } = removeEntriesOnDate(ritalinEntries, date);
-  ritalinEntries = kept;
-  saveRitalinEntries(ritalinEntries);
-  deleteRitalinEventsFromCloud(removedIds);
-  renderRitalinAll(ritalinEntries);
-}
+initRitalinTab();
 
-/** @param {RitalinEvent[]} events @returns {void} */
-function renderRitalinAll(events) {
-  renderRitalinHistory(events, (date) => {
-    removeRitalinDay(date);
-    toast('Entry removed');
-  }, openRitalinEditDialog);
-  renderRitalinChart(events);
-}
-
-// --- Ritalin DOM elements ---
-const ritalinDateEl = /** @type {HTMLInputElement} */ (document.getElementById('ritalin-date'));
-const ritalinCountEl = /** @type {HTMLElement} */ (document.getElementById('ritalin-count'));
-const ritalinIncBtn = /** @type {HTMLButtonElement} */ (document.getElementById('ritalin-increment'));
-const ritalinDecBtn = /** @type {HTMLButtonElement} */ (document.getElementById('ritalin-decrement'));
-const ritalinSaveBtn = /** @type {HTMLButtonElement} */ (document.getElementById('ritalin-save'));
-const ritalinResetBtn = /** @type {HTMLButtonElement} */ (document.getElementById('ritalin-reset-day'));
-const ritalinExportBtn = /** @type {HTMLButtonElement} */ (document.getElementById('ritalin-export'));
-
-ritalinDateEl.value = todayIso();
-
-let ritalinEntries = loadRitalinEntries();
 let workEntries = loadWorkEntries();
-
-/**
- * @param {RitalinEvent[]} events
- * @param {string} date
- */
-function sumRitalinForDate(events, date) {
-  return events.filter((e) => e.date === date).reduce((sum, e) => sum + e.count, 0);
-}
-
-/** @returns {void} */
-function updateRitalinCountForDate() {
-  const date = formatDate(ritalinDateEl.value);
-  ritalinCountEl.textContent = String(sumRitalinForDate(ritalinEntries, date));
-}
-
-ritalinDateEl.addEventListener('change', updateRitalinCountForDate);
-
-ritalinIncBtn.addEventListener('click', () => {
-  ritalinCountEl.textContent = String((Number(ritalinCountEl.textContent) || 0) + 1);
-});
-
-ritalinDecBtn.addEventListener('click', () => {
-  ritalinCountEl.textContent = String(Math.max(0, (Number(ritalinCountEl.textContent) || 0) - 1));
-});
-
-ritalinSaveBtn.addEventListener('click', () => {
-  const dateKey = formatDate(ritalinDateEl.value);
-  const newCount = Number(ritalinCountEl.textContent) || 0;
-  if (newCount > 0) {
-    ritalinEntries.push({ id: generateId(), date: dateKey, timestamp: createTimestamp(dateKey), count: newCount });
-  }
-  saveRitalinEntries(ritalinEntries);
-  ritalinCountEl.textContent = '0';
-  renderRitalinAll(ritalinEntries);
-  toast('Saved');
-});
-
-ritalinResetBtn.addEventListener('click', () => {
-  removeRitalinDay(formatDate(ritalinDateEl.value));
-  ritalinCountEl.textContent = '0';
-  toast('Reset for day');
-});
-
-ritalinExportBtn.addEventListener('click', () => {
-  downloadCsv('ritalin-usage.csv', eventsToCsv(ritalinEntries, ['date', 'timestamp', 'count']));
-  toast('CSV exported');
-});
-
-updateRitalinCountForDate();
-renderRitalinAll(ritalinEntries);
 
 initAsthmaEditDialog(
   () => entries,
@@ -264,18 +187,6 @@ initAsthmaEditDialog(
     if (updatedTotal !== previousTotal) updateCount(updatedTotal);
   },
   renderAll
-);
-
-initRitalinEditDialog(
-  () => ritalinEntries,
-  (updatedEntries) => {
-    const date = ritalinDateEl.value;
-    const previousTotal = sumRitalinForDate(ritalinEntries, date);
-    const updatedTotal = sumRitalinForDate(updatedEntries, date);
-    ritalinEntries = updatedEntries;
-    if (updatedTotal !== previousTotal) ritalinCountEl.textContent = String(updatedTotal);
-  },
-  renderRitalinAll
 );
 
 // --- Work hours ---
@@ -325,18 +236,17 @@ initWorkDialog((date, decision) => {
 initSyncService({
   getEntries: () => entries,
   setEntries: (e) => { entries = e; },
-  getRitalinEntries: () => ritalinEntries,
-  setRitalinEntries: (e) => { ritalinEntries = e; },
+  getRitalinEntries,
+  setRitalinEntries,
   getWorkEntries: () => workEntries,
   setWorkEntries: (e) => { workEntries = e; },
   onSynced: (newEntries) => renderAll(newEntries),
-  onRitalinSynced: (newEntries) => renderRitalinAll(newEntries),
+  onRitalinSynced: renderRitalinAll,
   onWorkSynced: renderWork,
   onLocalDataCleared: () => {
     updateCount(0);
     renderAll(entries);
-    ritalinCountEl.textContent = '0';
-    renderRitalinAll(ritalinEntries);
+    clearRitalinCount();
     renderWork();
   }
 });
@@ -358,7 +268,6 @@ document.addEventListener('visibilitychange', () => {
   const today = todayIso();
   usageDate.value = today;
   updateCountForCurrentSelection();
-  ritalinDateEl.value = today;
-  updateRitalinCountForDate();
+  showRitalinToday();
   renderWork();
 });
