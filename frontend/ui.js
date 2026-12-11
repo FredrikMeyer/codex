@@ -13,6 +13,21 @@ export function toast(message) {
 }
 
 /**
+ * Offers the text as a file download.
+ * @param {string} filename
+ * @param {string} csv
+ * @returns {void}
+ */
+export function downloadCsv(filename, csv) {
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+/**
  * Shows the warning triangle with the given problems, or hides it when there are none.
  * @param {BackendWarning | null} warning
  * @returns {void}
