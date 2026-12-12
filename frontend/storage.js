@@ -56,13 +56,13 @@ export function setToken(token) {
     throw new Error('Token cannot be empty');
   }
   localStorage.setItem(tokenKey, token);
-  clearSyncedIds();
+  clearAccountSyncState();
 }
 
 /** @returns {void} */
 export function clearToken() {
   localStorage.removeItem(tokenKey);
-  clearSyncedIds();
+  clearAccountSyncState();
 }
 
 /** @param {string} key @returns {Set<string>} */
@@ -104,8 +104,8 @@ export function saveWorkSyncedIds(ids) {
   localStorage.setItem(WORK_SYNCED_IDS_KEY, JSON.stringify([...ids]));
 }
 
-/** Synced IDs belong to one cloud account, so they are reset when the token changes. @returns {void} */
-function clearSyncedIds() {
+/** Sync state belongs to one cloud account, so it is reset when the token changes. @returns {void} */
+function clearAccountSyncState() {
   localStorage.removeItem(ASTHMA_SYNCED_IDS_KEY);
   localStorage.removeItem(RITALIN_SYNCED_IDS_KEY);
   localStorage.removeItem(WORK_SYNCED_IDS_KEY);
