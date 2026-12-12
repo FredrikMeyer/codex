@@ -5,7 +5,7 @@ import { todayIso, formatDate } from './dates.js';
 import { eventsToCsv } from './csv.js';
 import { toast, downloadCsv, renderRitalinHistory, renderRitalinChart } from './ui.js';
 import { initRitalinEditDialog, openRitalinEditDialog } from './editDialog.js';
-import { deleteRitalinEventsFromCloud } from './syncService.js';
+import { deleteRitalinEventsFromCloud, requestAutoSync } from './syncService.js';
 
 const ritalinDateEl = /** @type {HTMLInputElement} */ (document.getElementById('ritalin-date'));
 const ritalinCountEl = /** @type {HTMLElement} */ (document.getElementById('ritalin-count'));
@@ -92,6 +92,7 @@ export function initRitalinTab() {
       ritalinEntries.push({ id: generateId(), date: dateKey, timestamp: createTimestamp(dateKey), count: newCount });
     }
     saveRitalinEntries(ritalinEntries);
+    requestAutoSync();
     ritalinCountEl.textContent = '0';
     renderRitalinAll(ritalinEntries);
     toast('Saved');

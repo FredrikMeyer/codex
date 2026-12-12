@@ -1,4 +1,4 @@
-import { storageKey, tokenKey, RITALIN_KEY, ASTHMA_SYNCED_IDS_KEY, RITALIN_SYNCED_IDS_KEY, WORK_KEY, WORK_SYNCED_IDS_KEY } from './config.js';
+import { storageKey, tokenKey, RITALIN_KEY, ASTHMA_SYNCED_IDS_KEY, RITALIN_SYNCED_IDS_KEY, WORK_KEY, WORK_SYNCED_IDS_KEY, ASTHMA_PENDING_DELETES_KEY, RITALIN_PENDING_DELETES_KEY, WORK_PENDING_DELETES_KEY } from './config.js';
 
 /** @returns {UsageEvent[]} */
 export function loadEntries() {
@@ -56,13 +56,13 @@ export function setToken(token) {
     throw new Error('Token cannot be empty');
   }
   localStorage.setItem(tokenKey, token);
-  clearSyncedIds();
+  clearAccountSyncState();
 }
 
 /** @returns {void} */
 export function clearToken() {
   localStorage.removeItem(tokenKey);
-  clearSyncedIds();
+  clearAccountSyncState();
 }
 
 /** @param {string} key @returns {Set<string>} */
@@ -104,8 +104,41 @@ export function saveWorkSyncedIds(ids) {
   localStorage.setItem(WORK_SYNCED_IDS_KEY, JSON.stringify([...ids]));
 }
 
-/** Synced IDs belong to one cloud account, so they are reset when the token changes. @returns {void} */
-function clearSyncedIds() {
+/** @returns {Set<string>} */
+export function loadAsthmaPendingDeletes() {
+  return loadIdSet(ASTHMA_PENDING_DELETES_KEY);
+}
+
+/** @param {Set<string>} ids @returns {void} */
+export function saveAsthmaPendingDeletes(ids) {
+  localStorage.setItem(ASTHMA_PENDING_DELETES_KEY, JSON.stringify([...ids]));
+}
+
+/** @returns {Set<string>} */
+export function loadRitalinPendingDeletes() {
+  return loadIdSet(RITALIN_PENDING_DELETES_KEY);
+}
+
+/** @param {Set<string>} ids @returns {void} */
+export function saveRitalinPendingDeletes(ids) {
+  localStorage.setItem(RITALIN_PENDING_DELETES_KEY, JSON.stringify([...ids]));
+}
+
+/** @returns {Set<string>} */
+export function loadWorkPendingDeletes() {
+  return loadIdSet(WORK_PENDING_DELETES_KEY);
+}
+
+/** @param {Set<string>} ids @returns {void} */
+export function saveWorkPendingDeletes(ids) {
+  localStorage.setItem(WORK_PENDING_DELETES_KEY, JSON.stringify([...ids]));
+}
+
+/**
+ * Sync state belongs to one cloud account, so it is reset when the token changes.
+ * Pending deletes are kept: after signing in again to the same account they must still reach the cloud,
+ * and for another account they are harmless no-ops. @returns {void} */
+function clearAccountSyncState() {
   localStorage.removeItem(ASTHMA_SYNCED_IDS_KEY);
   localStorage.removeItem(RITALIN_SYNCED_IDS_KEY);
   localStorage.removeItem(WORK_SYNCED_IDS_KEY);

@@ -4,6 +4,7 @@ import {
   describeCombinedCount,
   describeDownload,
   downloadAll,
+  flushAllDeletes,
   hasNothingToUpload,
   makeEventKind,
   pendingUploads,
@@ -12,21 +13,26 @@ import {
 
 /**
  * A fake asthma-shaped event kind backed by in-memory state.
- * @param {{ name?: 'asthma' | 'ritalin' | 'work', local?: any[], cloud?: any[], syncedIds?: string[], uploadResult?: UploadResult }} [options]
+ * @param {{ name?: 'asthma' | 'ritalin' | 'work', local?: any[], cloud?: any[], syncedIds?: string[], pendingDeletes?: string[], deleteFails?: boolean, uploadResult?: UploadResult }} [options]
  */
-function fakeKind({ name = 'asthma', local = [], cloud = [], syncedIds = [], uploadResult = { successCount: 0, errorCount: 0 } } = {}) {
-  const state = { entries: local, saved: /** @type {any[] | null} */ (null), syncedIds: new Set(syncedIds), uploaded: /** @type {any[] | null} */ (null), notified: /** @type {any[] | null} */ (null) };
+function fakeKind({ name = 'asthma', local = [], cloud = [], syncedIds = [], pendingDeletes = [], deleteFails = false, uploadResult = { successCount: 0, errorCount: 0 } } = {}) {
+  const state = { entries: local, saved: /** @type {any[] | null} */ (null), syncedIds: new Set(syncedIds), uploaded: /** @type {any[] | null} */ (null), notified: /** @type {any[] | null} */ (null), pendingDeletes: new Set(pendingDeletes), deleteCalls: /** @type {string[][]} */ ([]) };
   const kind = makeEventKind({
     name,
     saveEntries: (entries) => { state.saved = entries; },
     loadSyncedIds: () => state.syncedIds,
     saveSyncedIds: (ids) => { state.syncedIds = ids; },
+    loadPendingDeletes: () => state.pendingDeletes,
+    savePendingDeletes: (ids) => { state.pendingDeletes = ids; },
     apiUpload: async (_token, events) => {
       state.uploaded = events;
       return uploadResult;
     },
     apiDownload: async () => ({ events: cloud }),
-    apiDelete: async () => {}
+    apiDelete: async (_token, ids) => {
+      state.deleteCalls.push(ids);
+      if (deleteFails) throw new Error('delete failed');
+    }
   }, {
     getEntries: () => state.entries,
     setEntries: (entries) => { state.entries = entries; },
@@ -151,4 +157,44 @@ test('clearLocal empties the entries in memory and in storage', () => {
   kind.clearLocal();
   assert.deepEqual(state.entries, []);
   assert.deepEqual(state.saved, []);
+});
+
+test('queueDelete adds ids to the persisted set without duplicates', () => {
+  const { kind, state } = fakeKind({ pendingDeletes: ['a'] });
+  kind.queueDelete(['a', 'b']);
+  assert.deepEqual([...state.pendingDeletes].sort(), ['a', 'b']);
+});
+
+test('flushDeletes sends all queued ids in one request and empties the queue', async () => {
+  const { kind, state } = fakeKind({ pendingDeletes: ['a', 'b'] });
+  const remaining = await kind.flushDeletes('token');
+  assert.deepEqual(state.deleteCalls, [['a', 'b']]);
+  assert.equal(remaining, 0);
+  assert.equal(state.pendingDeletes.size, 0);
+});
+
+test('flushDeletes keeps queued ids and resolves to the remaining count when the cloud delete fails', async () => {
+  const { kind, state } = fakeKind({ pendingDeletes: ['a', 'b'], deleteFails: true });
+  const remaining = await kind.flushDeletes('token');
+  assert.equal(remaining, 2);
+  assert.deepEqual([...state.pendingDeletes].sort(), ['a', 'b']);
+});
+
+test('flushDeletes makes no request when nothing is queued', async () => {
+  const { kind, state } = fakeKind();
+  assert.equal(await kind.flushDeletes('token'), 0);
+  assert.deepEqual(state.deleteCalls, []);
+});
+
+test('download does not re-add a cloud event whose delete is still queued', async () => {
+  const { kind, state } = fakeKind({ cloud: [ev('a'), ev('b')], pendingDeletes: ['a'] });
+  const apply = await kind.download('token');
+  apply();
+  assert.deepEqual(state.entries.map((e) => e.id), ['b']);
+});
+
+test('flushAllDeletes sums remaining ids across kinds', async () => {
+  const failing = fakeKind({ pendingDeletes: ['a', 'b'], deleteFails: true });
+  const working = fakeKind({ name: 'work', pendingDeletes: ['c'] });
+  assert.equal(await flushAllDeletes([failing.kind, working.kind], 'token'), 2);
 });
