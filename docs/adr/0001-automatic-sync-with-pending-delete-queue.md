@@ -36,9 +36,15 @@ every sync run drain it before anything else.
    `visibilitychange`) never overlap.
 3. **Pull filter.** Download ignores cloud events whose id is still in
    `pendingDeletes`, so an unconfirmed delete cannot resurrect an event.
-4. **Lifecycle.** The queue is cleared with the synced-id sets when the token
-   changes or is cleared (`storage.js`), because ids belong to one account.
-5. **Rollout.** Expand, migrate, contract, in three steps:
+4. **Lifecycle.** The queue is kept when the token changes or is cleared, unlike
+   the synced-id sets. Signing in again to the same account (session expired,
+   passkey, recovery) must still deliver deletes made in between, or they
+   would reappear on the next pull; for another account the ids are harmless
+   no-ops.
+5. **Stalled requests.** A sync task that has not settled within 30 seconds is
+   given up on, so one stalled request cannot block every later run. A 401
+   during an automatic run shows "Session expired — reconnect".
+6. **Rollout.** Expand, migrate, contract, in three steps:
    1. Frontend: pending-delete queue and automatic push. No backend change.
    2. Backend: additive tombstones (store one on delete, return a `deleted`
       list next to `events`). Old clients ignore the new field. Deploy before

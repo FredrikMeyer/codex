@@ -1629,7 +1629,8 @@ def test_failed_cloud_delete_is_retried_and_not_resurrected(page: Page, frontend
     wait_for_cloud_asthma_event_count(page, base_url, token, 0)
 
 
-def test_disconnect_clears_pending_deletes(page: Page, frontend_url: str, backend_url):
+def test_reconnecting_keeps_pending_deletes(page: Page, frontend_url: str, backend_url):
+    """A delete that never reached the cloud must survive disconnecting and signing in again."""
     sign_in_with_backend(page, backend_url, "AUTODISC")
     page.goto(frontend_url)
     for key in PENDING_DELETE_KEYS:
@@ -1640,4 +1641,14 @@ def test_disconnect_clears_pending_deletes(page: Page, frontend_url: str, backen
     page.locator("#disconnect-sync").click()
 
     for key in PENDING_DELETE_KEYS:
-        assert page.evaluate(f"localStorage.getItem('{key}')") is None
+        assert page.evaluate(f"localStorage.getItem('{key}')") == '["x"]'
+
+
+def test_automatic_push_shows_session_expired(page: Page, frontend_url: str, backend_url):
+    sign_in_with_backend(page, backend_url, "AUTO401")
+    page.route("**/events/batch", lambda route: route.fulfill(status=401, body='{"error": "unauthorized"}'))
+    page.goto(frontend_url)
+
+    log_one_ventoline_dose(page)
+
+    expect(page.locator("#sync-status-text")).to_contain_text("Session expired")

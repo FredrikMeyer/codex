@@ -36,3 +36,11 @@ test('a rejected task rejects its caller and does not block the next task', asyn
   await assert.rejects(failing, /boom/);
   assert.equal(await next, 'ok');
 });
+
+test('a task that never settles times out and does not block the next task', async () => {
+  const enqueue = createSerialQueue(20);
+  const hung = enqueue(() => new Promise(() => {}));
+  const next = enqueue(async () => 'ok');
+  await assert.rejects(hung, /timed out/);
+  assert.equal(await next, 'ok');
+});

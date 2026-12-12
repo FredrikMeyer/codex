@@ -134,14 +134,14 @@ export function saveWorkPendingDeletes(ids) {
   localStorage.setItem(WORK_PENDING_DELETES_KEY, JSON.stringify([...ids]));
 }
 
-/** Sync state belongs to one cloud account, so it is reset when the token changes. @returns {void} */
+/**
+ * Sync state belongs to one cloud account, so it is reset when the token changes.
+ * Pending deletes are kept: after signing in again to the same account they must still reach the cloud,
+ * and for another account they are harmless no-ops. @returns {void} */
 function clearAccountSyncState() {
   localStorage.removeItem(ASTHMA_SYNCED_IDS_KEY);
   localStorage.removeItem(RITALIN_SYNCED_IDS_KEY);
   localStorage.removeItem(WORK_SYNCED_IDS_KEY);
-  localStorage.removeItem(ASTHMA_PENDING_DELETES_KEY);
-  localStorage.removeItem(RITALIN_PENDING_DELETES_KEY);
-  localStorage.removeItem(WORK_PENDING_DELETES_KEY);
 }
 
 /** @returns {boolean} */

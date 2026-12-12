@@ -108,6 +108,15 @@ function updateSyncStatus() {
   });
 }
 
+/** @returns {void} */
+function showSessionExpired() {
+  renderSyncStatus(false, {
+    syncStatusText, syncStatusDot, syncSetupSection, syncConfiguredSection,
+    syncFromCloudBtn, syncToCloudBtn
+  });
+  if (syncStatusText) syncStatusText.textContent = 'Session expired — reconnect';
+}
+
 /** @returns {Promise<void>} */
 async function checkLoginOnStartup() {
   const token = getToken();
@@ -120,11 +129,7 @@ async function checkLoginOnStartup() {
     // A slow response must not overwrite a newer sign-in or disconnect.
     if (getToken() !== token) return;
     if (/** @type {{status?: number}} */ (error)?.status === 401) {
-      renderSyncStatus(false, {
-        syncStatusText, syncStatusDot, syncSetupSection, syncConfiguredSection,
-        syncFromCloudBtn, syncToCloudBtn
-      });
-      if (syncStatusText) syncStatusText.textContent = 'Session expired — reconnect';
+      showSessionExpired();
     } else if (syncStatusText) {
       syncStatusText.textContent = 'Connection unavailable';
       if (syncStatusDot) syncStatusDot.classList.remove('connected');
@@ -314,7 +319,8 @@ async function deleteFromCloud(spec, ids) {
   requestAutoSync();
 }
 
-const enqueueSync = createSerialQueue();
+const SYNC_TASK_TIMEOUT_MS = 30000;
+const enqueueSync = createSerialQueue(SYNC_TASK_TIMEOUT_MS);
 let autoSyncWaiting = false;
 
 /**
@@ -334,6 +340,7 @@ async function autoPush() {
     void refreshBackendStatus();
   } catch (error) {
     console.error('Automatic sync failed:', error);
+    if (getToken() === token && /** @type {{status?: number}} */ (error)?.status === 401) showSessionExpired();
   }
 }
 
