@@ -6,6 +6,7 @@ Tests the actual HTML/JS/CSS in a real browser.
 import functools
 import http.server
 import os
+import re
 import secrets
 import sqlite3
 import threading
@@ -17,6 +18,9 @@ from playwright.sync_api import Page, expect
 
 from app.main import create_app
 from app.sqlite_storage import SqliteStorage
+
+# Automatic push may already have uploaded by the time "Sync to Cloud" is pressed.
+UPLOAD_DONE = re.compile("Synced|Nothing new to sync")
 
 
 class ParallelHTTPServer(http.server.ThreadingHTTPServer):
@@ -902,7 +906,7 @@ def test_sync_to_cloud_functionality(page: Page, frontend_url: str, backend_url)
 
     # Wait for toast to appear and verify it
     toast = page.locator("#toast")
-    expect(toast).to_contain_text("Synced", timeout=5000)
+    expect(toast).to_contain_text(UPLOAD_DONE, timeout=5000)
 
     # Wait for sync to complete
     page.wait_for_timeout(2000)
@@ -1067,7 +1071,7 @@ def test_work_events_sync_to_cloud_and_back(page: Page, frontend_url: str, backe
     open_sync_card(page)
 
     page.locator("#sync-to-cloud").click()
-    expect(page.locator("#toast")).to_contain_text("Synced", timeout=5000)
+    expect(page.locator("#toast")).to_contain_text(UPLOAD_DONE, timeout=5000)
 
     uploaded = stored_work_events(db_file, "WORKSYNC")
     assert [(e["id"], e["kind"], e["hours"]) for e in uploaded] == [("w1", "worked", 7.5)]
@@ -1260,13 +1264,13 @@ def test_marking_work_day_off_deletes_the_old_event_in_the_cloud(page: Page, fro
     page.locator("#work-save").click()
     open_sync_card(page)
     page.locator("#sync-to-cloud").click()
-    expect(page.locator("#toast")).to_contain_text("Synced", timeout=5000)
+    expect(page.locator("#toast")).to_contain_text(UPLOAD_DONE, timeout=5000)
 
     row.click()
     page.locator("#work-vacation").click()
     expect(row).to_contain_text("Vacation")
     page.locator("#sync-to-cloud").click()
-    expect(page.locator("#toast")).to_contain_text("Synced", timeout=5000)
+    expect(page.locator("#toast")).to_contain_text(UPLOAD_DONE, timeout=5000)
 
     stored = stored_work_events(db_file, "WORKDEL")
     assert [(e["date"], e["kind"], e["hours"]) for e in stored] == [(wednesday, "vacation", 0)]
@@ -1550,3 +1554,90 @@ def test_work_tab_highlights_today_when_it_is_a_weekend(page: Page, frontend_url
     expect(today).to_have_count(1)
     expect(today).to_have_attribute("data-date", "2026-03-14")
     expect(today).to_have_class("work-day weekend today")
+
+
+PENDING_DELETE_KEYS = ("asthma-pending-deletes", "ritalin-pending-deletes", "work-pending-deletes")
+
+
+def sign_in_with_backend(page: Page, backend_url, code: str) -> tuple[str, str]:
+    """Point the app at the test backend, signed in as a fresh account. Returns (base_url, token)."""
+    base_url, db_file = backend_url
+    token = seed_signed_in_account(db_file, code)
+    page.add_init_script(
+        f"window.backendUrl = '{base_url}'; localStorage.setItem('asthma-auth-token', '{token}');"
+    )
+    return base_url, token
+
+
+def cloud_asthma_event_ids(base_url: str, token: str) -> list[str]:
+    import requests
+
+    response = requests.get(f"{base_url}/events", headers={"Authorization": f"Bearer {token}"}, timeout=5)
+    return [event["id"] for event in response.json()["events"]]
+
+
+def wait_for_cloud_asthma_event_count(page: Page, base_url: str, token: str, count: int) -> None:
+    for _ in range(40):
+        if len(cloud_asthma_event_ids(base_url, token)) == count:
+            return
+        page.wait_for_timeout(250)
+    raise AssertionError(f"cloud never reached {count} asthma events: {cloud_asthma_event_ids(base_url, token)}")
+
+
+def log_one_ventoline_dose(page: Page) -> None:
+    page.locator("#increment").click()
+    page.locator("#save").click()
+    expect(page.locator(".entry")).to_have_count(1)
+
+
+def test_new_entry_uploads_without_pressing_sync(page: Page, frontend_url: str, backend_url):
+    base_url, token = sign_in_with_backend(page, backend_url, "AUTOPUSH")
+    page.goto(frontend_url)
+
+    log_one_ventoline_dose(page)
+
+    wait_for_cloud_asthma_event_count(page, base_url, token, 1)
+
+
+def test_failed_cloud_delete_is_retried_and_not_resurrected(page: Page, frontend_url: str, backend_url):
+    base_url, token = sign_in_with_backend(page, backend_url, "AUTODEL")
+    page.goto(frontend_url)
+    log_one_ventoline_dose(page)
+    wait_for_cloud_asthma_event_count(page, base_url, token, 1)
+
+    def fail_deletes(route):
+        if route.request.method == "DELETE":
+            route.fulfill(status=500, body="{}")
+        else:
+            route.continue_()
+
+    page.route("**/events", fail_deletes)
+    page.locator(".entry").first.locator("button.ghost").click()
+    expect(page.locator("#entries")).to_contain_text("No history yet")
+
+    open_sync_card(page)
+    page.locator("#sync-from-cloud").click()
+    page.wait_for_timeout(1000)
+    expect(page.locator("#entries")).to_contain_text("No history yet")
+    assert len(cloud_asthma_event_ids(base_url, token)) == 1
+
+    page.reload()
+    assert page.evaluate("localStorage.getItem('asthma-pending-deletes')") is not None
+
+    page.unroute("**/events")
+    page.evaluate("window.dispatchEvent(new Event('online'))")
+    wait_for_cloud_asthma_event_count(page, base_url, token, 0)
+
+
+def test_disconnect_clears_pending_deletes(page: Page, frontend_url: str, backend_url):
+    sign_in_with_backend(page, backend_url, "AUTODISC")
+    page.goto(frontend_url)
+    for key in PENDING_DELETE_KEYS:
+        page.evaluate(f"localStorage.setItem('{key}', '[\"x\"]')")
+
+    open_sync_card(page)
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.locator("#disconnect-sync").click()
+
+    for key in PENDING_DELETE_KEYS:
+        assert page.evaluate(f"localStorage.getItem('{key}')") is None
