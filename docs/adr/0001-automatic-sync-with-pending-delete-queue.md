@@ -38,9 +38,13 @@ every sync run drain it before anything else.
    `pendingDeletes`, so an unconfirmed delete cannot resurrect an event.
 4. **Lifecycle.** The queue is cleared with the synced-id sets when the token
    changes or is cleared (`storage.js`), because ids belong to one account.
-5. **Rollout.** Push first (step 1), then pull on open (step 2), per the
-   expand, migrate, contract approach. The queue ships with step 1, before any
-   automatic pull exists.
+5. **Rollout.** Expand, migrate, contract, in three steps:
+   1. Frontend: pending-delete queue and automatic push. No backend change.
+   2. Backend: additive tombstones (store one on delete, return a `deleted`
+      list next to `events`). Old clients ignore the new field. Deploy before
+      anything reads it.
+   3. Frontend: reconcile removes only ids the server lists as deleted, then
+      turn on automatic pull on open.
 
 ```mermaid
 flowchart TD
@@ -72,11 +76,17 @@ flowchart TD
 
 ## Not decided here
 
-- **Server tombstones.** Needed to fix a restore from an older backup
-  resurrecting deleted events, and for strict multi-device correctness.
-- **Mass-removal guard.** Reconcile still removes every synced local event
-  missing from the cloud. A wrong or empty server response would wipe local
-  data silently once pull is automatic. Worth a guard before step 2 ships.
+- **Server tombstones (step 2 above).** Absence from the cloud would stop
+  meaning "deleted", so a wrong or empty server response can no longer wipe
+  local data, and a device that was offline for a while still learns of
+  deletes. Open: retention (for example 90 days; a device offline for longer
+  would resurrect events) and the API shape.
+- **Restore from an older backup.** Tombstones do not fix this: they live in
+  the same database, so an older backup predates them and deleted events
+  return. Needs a separate answer.
+- **Mass-removal guard.** Until step 3, reconcile still removes every synced
+  local event missing from the cloud. If automatic pull is wanted before
+  tombstones, add a guard that refuses large or total removals.
 - **Open edit dialog during a pull.** A pull that removes the entry being
   edited makes the save a silent no-op.
 - **Conflicting concurrent edits** on two devices (duplicates; work days are
