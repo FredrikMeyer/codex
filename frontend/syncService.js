@@ -43,7 +43,9 @@ const eventKindSpecs = {
     saveSyncedIds: saveAsthmaSyncedIds,
     apiUpload: apiUploadEvents,
     apiDownload: apiDownloadEvents,
-    apiDelete: apiDeleteEvents
+    apiDelete: apiDeleteEvents,
+    loadPendingDeletes: () => new Set(),
+    savePendingDeletes: () => {}
   },
   ritalin: {
     name: 'ritalin',
@@ -52,7 +54,9 @@ const eventKindSpecs = {
     saveSyncedIds: saveRitalinSyncedIds,
     apiUpload: apiUploadRitalinEvents,
     apiDownload: apiDownloadRitalinEvents,
-    apiDelete: apiDeleteRitalinEvents
+    apiDelete: apiDeleteRitalinEvents,
+    loadPendingDeletes: () => new Set(),
+    savePendingDeletes: () => {}
   },
   work: {
     name: 'work',
@@ -61,7 +65,9 @@ const eventKindSpecs = {
     saveSyncedIds: saveWorkSyncedIds,
     apiUpload: apiUploadWorkEvents,
     apiDownload: apiDownloadWorkEvents,
-    apiDelete: apiDeleteWorkEvents
+    apiDelete: apiDeleteWorkEvents,
+    loadPendingDeletes: () => new Set(),
+    savePendingDeletes: () => {}
   }
 };
 
