@@ -38,7 +38,7 @@ import { reconcile, unsyncedEntries } from './tracker.js';
  * @property {() => Set<string>} loadSyncedIds
  * @property {(ids: Set<string>) => void} saveSyncedIds
  * @property {(token: string, events: T[]) => Promise<UploadResult>} apiUpload
- * @property {(token: string) => Promise<{ events: T[] }>} apiDownload
+ * @property {(token: string) => Promise<{ events: T[], deleted: string[] }>} apiDownload
  * @property {(token: string, ids: string[]) => Promise<void>} apiDelete
  * @property {() => Set<string>} loadPendingDeletes
  * @property {(ids: Set<string>) => void} savePendingDeletes
@@ -73,11 +73,11 @@ export function makeEventKind(spec, { getEntries, setEntries, onSynced }) {
       };
     },
     async download(token) {
-      const { events: cloudEvents } = await spec.apiDownload(token);
+      const { events: cloudEvents, deleted } = await spec.apiDownload(token);
       return () => {
         const pendingDeletes = spec.loadPendingDeletes();
         const events = cloudEvents.filter((e) => !pendingDeletes.has(e.id));
-        const { entries, added, removed } = reconcile(getEntries(), events, spec.loadSyncedIds());
+        const { entries, added, removed } = reconcile(getEntries(), events, new Set(deleted ?? []));
         if (added > 0 || removed > 0) {
           setEntries(entries);
           spec.saveEntries(entries);

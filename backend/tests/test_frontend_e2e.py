@@ -1812,3 +1812,65 @@ def test_automatic_push_shows_session_expired(
     log_one_ventoline_dose(page)
 
     expect(page.locator("#sync-status-text")).to_contain_text("Session expired")
+
+
+def sign_in_second_device(page: Page, backend_url, token: str) -> Page:
+    """A second browser context signed in to the same account with the same token."""
+    base_url, _ = backend_url
+    browser = page.context.browser
+    assert browser is not None
+    other = browser.new_context().new_page()
+    other.add_init_script(
+        f"window.backendUrl = '{base_url}'; localStorage.setItem('asthma-auth-token', '{token}');"
+    )
+    return other
+
+
+def test_delete_on_one_device_removes_the_event_on_another_after_sync(
+    page: Page, frontend_url: str, backend_url
+):
+    base_url, token = sign_in_with_backend(page, backend_url, "TOMBTWO")
+    page.goto(frontend_url)
+    log_one_ventoline_dose(page)
+    wait_for_cloud_asthma_event_count(page, base_url, token, 1)
+
+    other = sign_in_second_device(page, backend_url, token)
+    other.goto(frontend_url)
+    open_sync_card(other)
+    other.locator("#sync-from-cloud").click()
+    expect(other.locator(".entry")).to_have_count(1)
+
+    page.locator(".entry").first.locator("button.ghost").click()
+    wait_for_cloud_asthma_event_count(page, base_url, token, 0)
+
+    other.locator("#sync-from-cloud").click()
+    expect(other.locator("#entries")).to_contain_text("No history yet")
+    other.context.close()
+
+
+def test_empty_cloud_response_does_not_wipe_local_events(
+    page: Page, frontend_url: str, backend_url
+):
+    base_url, token = sign_in_with_backend(page, backend_url, "TOMBWIPE")
+    page.goto(frontend_url)
+    log_one_ventoline_dose(page)
+    wait_for_cloud_asthma_event_count(page, base_url, token, 1)
+
+    page.route(
+        "**/events",
+        lambda route: (
+            route.fulfill(
+                status=200,
+                content_type="application/json",
+                headers={"Access-Control-Allow-Origin": "*"},
+                body='{"events": [], "deleted": []}',
+            )
+            if route.request.method == "GET"
+            else route.continue_()
+        ),
+    )
+    open_sync_card(page)
+    page.locator("#sync-from-cloud").click()
+    expect(page.locator("#toast")).to_contain_text("Already in sync")
+
+    expect(page.locator(".entry")).to_have_count(1)

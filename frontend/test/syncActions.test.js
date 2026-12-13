@@ -13,9 +13,9 @@ import {
 
 /**
  * A fake asthma-shaped event kind backed by in-memory state.
- * @param {{ name?: 'asthma' | 'ritalin' | 'work', local?: any[], cloud?: any[], syncedIds?: string[], pendingDeletes?: string[], deleteFails?: boolean, uploadResult?: UploadResult }} [options]
+ * @param {{ name?: 'asthma' | 'ritalin' | 'work', local?: any[], cloud?: any[], syncedIds?: string[], cloudDeleted?: string[], pendingDeletes?: string[], deleteFails?: boolean, uploadResult?: UploadResult }} [options]
  */
-function fakeKind({ name = 'asthma', local = [], cloud = [], syncedIds = [], pendingDeletes = [], deleteFails = false, uploadResult = { successCount: 0, errorCount: 0 } } = {}) {
+function fakeKind({ name = 'asthma', local = [], cloud = [], syncedIds = [], cloudDeleted = [], pendingDeletes = [], deleteFails = false, uploadResult = { successCount: 0, errorCount: 0 } } = {}) {
   const state = { entries: local, saved: /** @type {any[] | null} */ (null), syncedIds: new Set(syncedIds), uploaded: /** @type {any[] | null} */ (null), notified: /** @type {any[] | null} */ (null), pendingDeletes: new Set(pendingDeletes), deleteCalls: /** @type {string[][]} */ ([]) };
   const kind = makeEventKind({
     name,
@@ -28,7 +28,7 @@ function fakeKind({ name = 'asthma', local = [], cloud = [], syncedIds = [], pen
       state.uploaded = events;
       return uploadResult;
     },
-    apiDownload: async () => ({ events: cloud }),
+    apiDownload: async () => ({ events: cloud, deleted: cloudDeleted }),
     apiDelete: async (_token, ids) => {
       state.deleteCalls.push(ids);
       if (deleteFails) throw new Error('delete failed');
@@ -116,8 +116,8 @@ test('downloadAll adds cloud events, saves them and notifies the view', async ()
   assert.equal(message, '✓ Synced 1 asthma event from cloud');
 });
 
-test('downloadAll removes synced events deleted on another device', async () => {
-  const { kind, state } = fakeKind({ local: [ev('a'), ev('b')], cloud: [ev('a')], syncedIds: ['a', 'b'] });
+test('downloadAll removes events the cloud lists as deleted on another device', async () => {
+  const { kind, state } = fakeKind({ local: [ev('a'), ev('b')], cloud: [ev('a')], syncedIds: ['a', 'b'], cloudDeleted: ['b'] });
   const message = await downloadAll([kind], 'token');
   assert.deepEqual(state.entries.map((e) => e.id), ['a']);
   assert.equal(message, '✓ Removed 1 deleted on another device');
@@ -197,4 +197,18 @@ test('flushAllDeletes sums remaining ids across kinds', async () => {
   const failing = fakeKind({ pendingDeletes: ['a', 'b'], deleteFails: true });
   const working = fakeKind({ name: 'work', pendingDeletes: ['c'] });
   assert.equal(await flushAllDeletes([failing.kind, working.kind], 'token'), 2);
+});
+
+test('download removes local events the cloud lists as deleted', async () => {
+  const { kind, state } = fakeKind({ local: [ev('a'), ev('b')], syncedIds: ['a', 'b'], cloud: [ev('a')], cloudDeleted: ['b'] });
+  const apply = await kind.download('token');
+  assert.deepEqual(apply(), { added: 0, removed: 1 });
+  assert.deepEqual(state.entries.map((e) => e.id), ['a']);
+});
+
+test('download keeps synced local events when the cloud returns nothing', async () => {
+  const { kind, state } = fakeKind({ local: [ev('a'), ev('b')], syncedIds: ['a', 'b'], cloud: [], cloudDeleted: [] });
+  const apply = await kind.download('token');
+  assert.deepEqual(apply(), { added: 0, removed: 0 });
+  assert.deepEqual(state.entries.map((e) => e.id), ['a', 'b']);
 });

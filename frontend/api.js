@@ -145,7 +145,7 @@ export async function apiUploadEvents(token, events) {
 
 /**
  * @param {string} token
- * @returns {Promise<{ events: UsageEvent[] }>}
+ * @returns {Promise<{ events: UsageEvent[], deleted: string[] }>}
  */
 export async function apiDownloadEvents(token) {
   const endpoint = '/events';
@@ -233,7 +233,7 @@ export async function apiDeleteRitalinEvents(token, ids) {
 
 /**
  * @param {string} token
- * @returns {Promise<{ events: RitalinEvent[] }>}
+ * @returns {Promise<{ events: RitalinEvent[], deleted: string[] }>}
  */
 export async function apiDownloadRitalinEvents(token) {
   const endpoint = '/ritalin-events';
@@ -299,7 +299,7 @@ export async function apiDeleteWorkEvents(token, ids) {
 
 /**
  * @param {string} token
- * @returns {Promise<{ events: WorkEvent[] }>}
+ * @returns {Promise<{ events: WorkEvent[], deleted: string[] }>}
  */
 export async function apiDownloadWorkEvents(token) {
   const endpoint = '/work-events';

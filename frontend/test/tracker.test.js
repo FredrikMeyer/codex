@@ -107,20 +107,26 @@ test('aggregateRitalinByDate ignores old events', () => {
 // reconcile: merging cloud events into local ones
 
 test('reconcile adds cloud events missing locally', () => {
-  const { entries, added } = reconcile([ev('a')], [ev('a'), ev('b')], new Set(['a']));
+  const { entries, added } = reconcile([ev('a')], [ev('a'), ev('b')], new Set());
   assert.deepEqual(entries.map((e) => e.id), ['a', 'b']);
   assert.equal(added, 1);
 });
 
-test('reconcile drops synced local events deleted on another device', () => {
-  const { entries, removed } = reconcile([ev('a'), ev('b')], [ev('a')], new Set(['a', 'b']));
+test('reconcile drops local events the cloud lists as deleted', () => {
+  const { entries, removed } = reconcile([ev('a'), ev('b')], [ev('a')], new Set(['b']));
   assert.deepEqual(entries.map((e) => e.id), ['a']);
   assert.equal(removed, 1);
 });
 
-test('reconcile keeps local events not yet uploaded', () => {
-  const { entries, removed } = reconcile([ev('local')], [], new Set());
-  assert.deepEqual(entries.map((e) => e.id), ['local']);
+test('reconcile drops a deleted event even if it was never uploaded from this device', () => {
+  const { entries, removed } = reconcile([ev('local')], [], new Set(['local']));
+  assert.deepEqual(entries, []);
+  assert.equal(removed, 1);
+});
+
+test('reconcile keeps local events that are merely missing from the cloud', () => {
+  const { entries, removed } = reconcile([ev('a'), ev('b')], [], new Set());
+  assert.deepEqual(entries.map((e) => e.id), ['a', 'b']);
   assert.equal(removed, 0);
 });
 
