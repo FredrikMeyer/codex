@@ -212,3 +212,11 @@ test('download keeps synced local events when the cloud returns nothing', async 
   assert.deepEqual(apply(), { added: 0, removed: 0 });
   assert.deepEqual(state.entries.map((e) => e.id), ['a', 'b']);
 });
+
+test('downloadAll leaves local data alone when the caller says it cannot apply now', async () => {
+  const { kind, state } = fakeKind({ local: [ev('a')], cloud: [ev('a'), ev('b')], cloudDeleted: [] });
+  const message = await downloadAll([kind], 'token', () => false);
+  assert.deepEqual(state.entries.map((e) => e.id), ['a']);
+  assert.equal(state.saved, null);
+  assert.equal(message, 'Skipped: busy editing');
+});

@@ -322,21 +322,29 @@ async function deleteFromCloud(spec, ids) {
 const SYNC_TASK_TIMEOUT_MS = 30000;
 const enqueueSync = createSerialQueue(SYNC_TASK_TIMEOUT_MS);
 let autoSyncWaiting = false;
+let pullRequested = false;
+
+/** @returns {boolean} whether an edit dialog is open, so a pull must not change the entries under it */
+const isEditing = () => document.querySelector('dialog[open]') !== null;
 
 /**
- * Deletes queued cloud deletes, then uploads unsynced events. Silent: the status
- * card and the manual buttons report; background runs never toast.
+ * Flushes queued cloud deletes, uploads unsynced events and, when a pull was requested,
+ * downloads the cloud's changes. Silent: the status card and the manual buttons report;
+ * background runs never toast.
  *
  * @returns {Promise<void>}
  */
-async function autoPush() {
+async function autoSync() {
   autoSyncWaiting = false;
+  const pull = pullRequested;
+  pullRequested = false;
   const token = getToken();
   if (!token || !navigator.onLine) return;
   try {
     await flushAllDeletes(eventKinds, token);
     const pending = pendingUploads(eventKinds);
     if (!hasNothingToUpload(pending)) await uploadPending(eventKinds, pending, token);
+    if (pull) await downloadAll(eventKinds, token, () => !isEditing());
     void refreshBackendStatus();
   } catch (error) {
     console.error('Automatic sync failed:', error);
@@ -344,11 +352,18 @@ async function autoPush() {
   }
 }
 
-/** Pushes local changes to the cloud soon; calls made while a run is already waiting are absorbed. @returns {void} */
-export function requestAutoSync() {
+/**
+ * Syncs soon: pushes local changes and, with `pull`, also fetches the cloud's.
+ * Calls made while a run is already waiting join it.
+ *
+ * @param {{ pull?: boolean }} [options]
+ * @returns {void}
+ */
+export function requestAutoSync({ pull = false } = {}) {
+  if (pull) pullRequested = true;
   if (autoSyncWaiting) return;
   autoSyncWaiting = true;
-  void enqueueSync(autoPush);
+  void enqueueSync(autoSync);
 }
 
 /** @param {string[]} ids @returns {Promise<void>} */
@@ -415,9 +430,9 @@ export function initSyncService({ getEntries, setEntries, getRitalinEntries, set
 
   updateSyncStatus();
   void checkLoginOnStartup();
-  requestAutoSync();
-  window.addEventListener('online', requestAutoSync);
+  requestAutoSync({ pull: true });
+  window.addEventListener('online', () => requestAutoSync({ pull: true }));
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') requestAutoSync();
+    if (document.visibilityState === 'visible') requestAutoSync({ pull: true });
   });
 }

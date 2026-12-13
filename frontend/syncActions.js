@@ -201,10 +201,12 @@ export async function uploadPending(kinds, pending, token) {
  *
  * @param {EventKind[]} kinds
  * @param {string} token
+ * @param {() => boolean} [canApply] Asked after the downloads finish; when false nothing local changes.
  * @returns {Promise<string>} The message to show the user.
  */
-export async function downloadAll(kinds, token) {
+export async function downloadAll(kinds, token, canApply = () => true) {
   const downloads = await Promise.all(kinds.map((kind) => kind.download(token)));
+  if (!canApply()) return 'Skipped: busy editing';
   const applied = downloads.map((apply) => apply());
   return describeDownload(
     countsByKind(kinds, applied.map((a) => a.added)),

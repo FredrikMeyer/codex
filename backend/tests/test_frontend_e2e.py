@@ -22,6 +22,9 @@ from app.sqlite_storage import SqliteStorage
 # Automatic push may already have uploaded by the time "Sync to Cloud" is pressed.
 UPLOAD_DONE = re.compile("Synced|Nothing new to sync")
 
+# Opening the app already pulls, so "Sync from Cloud" may find nothing left to do.
+DOWNLOAD_DONE = re.compile("Synced|Already in sync")
+
 
 class ParallelHTTPServer(http.server.ThreadingHTTPServer):
     """Serve concurrent requests with a deep backlog.
@@ -1040,17 +1043,12 @@ def test_sync_from_cloud_downloads_entries(page: Page, frontend_url: str, backen
     page.reload()
     open_sync_card(page)
 
-    # Verify no entries locally
-    entries_before = page.locator(".entry")
-    expect(entries_before).to_have_count(0)
-
-    # Sync from cloud
+    # Opening the app already pulls the entry; the button must still work afterwards
     sync_from_cloud_btn.click()
     page.wait_for_timeout(2000)
 
-    # Verify success toast
     toast = page.locator("#toast")
-    expect(toast).to_contain_text("Synced", timeout=5000)
+    expect(toast).to_contain_text(DOWNLOAD_DONE, timeout=5000)
 
     # Verify entry downloaded from cloud
     entries_after = page.locator(".entry")
@@ -1159,7 +1157,7 @@ def test_work_events_sync_to_cloud_and_back(page: Page, frontend_url: str, backe
     page.reload()
     open_sync_card(page)
     page.locator("#sync-from-cloud").click()
-    expect(page.locator("#toast")).to_contain_text("Synced", timeout=5000)
+    expect(page.locator("#toast")).to_contain_text(DOWNLOAD_DONE, timeout=5000)
 
     restored = page.evaluate("JSON.parse(localStorage.getItem('work-entries'))")
     assert [(e["id"], e["kind"], e["hours"]) for e in restored] == [
@@ -1874,3 +1872,18 @@ def test_empty_cloud_response_does_not_wipe_local_events(
     expect(page.locator("#toast")).to_contain_text("Already in sync")
 
     expect(page.locator(".entry")).to_have_count(1)
+
+
+def test_another_device_receives_a_new_entry_on_open_without_pressing_sync(
+    page: Page, frontend_url: str, backend_url
+):
+    base_url, token = sign_in_with_backend(page, backend_url, "AUTOPULL")
+    page.goto(frontend_url)
+    log_one_ventoline_dose(page)
+    wait_for_cloud_asthma_event_count(page, base_url, token, 1)
+
+    other = sign_in_second_device(page, backend_url, token)
+    other.goto(frontend_url)
+
+    expect(other.locator(".entry")).to_have_count(1)
+    other.context.close()
