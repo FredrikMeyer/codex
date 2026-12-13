@@ -10,3 +10,6 @@ export const ASTHMA_SYNCED_IDS_KEY = 'asthma-synced-ids';
 export const RITALIN_SYNCED_IDS_KEY = 'ritalin-synced-ids';
 export const WORK_KEY = 'work-entries';
 export const WORK_SYNCED_IDS_KEY = 'work-synced-ids';
+export const ASTHMA_PENDING_DELETES_KEY = 'asthma-pending-deletes';
+export const RITALIN_PENDING_DELETES_KEY = 'ritalin-pending-deletes';
+export const WORK_PENDING_DELETES_KEY = 'work-pending-deletes';

@@ -8,7 +8,7 @@ import { todayIso, formatDate } from './dates.js';
 import { eventsToCsv } from './csv.js';
 import { toast, downloadCsv, renderAsthmaHistory, renderAsthmaChart, renderWeeklySummary } from './ui.js';
 import { initAsthmaEditDialog, openAsthmaEditDialog } from './editDialog.js';
-import { deleteEventsFromCloud } from './syncService.js';
+import { deleteEventsFromCloud, requestAutoSync } from './syncService.js';
 
 const usageDate = /** @type {HTMLInputElement} */ (document.getElementById('usage-date'));
 const countEl = /** @type {HTMLElement} */ (document.getElementById('count'));
@@ -143,6 +143,7 @@ export function initAsthmaTab() {
       entries.push({ id: generateId(), date: dateKey, timestamp: createTimestamp(dateKey), type: selectedMedicineType, count: newCount, preventive });
     }
     saveEntries(entries);
+    requestAutoSync();
     localStorage.setItem(lastTypeKey, selectedMedicineType);
     updateCount(0);
     renderAsthmaAll(entries);

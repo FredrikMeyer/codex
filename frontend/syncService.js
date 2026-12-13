@@ -1,5 +1,6 @@
-import { makeEventKind, pendingUploads, hasNothingToUpload, uploadPending, downloadAll } from './syncActions.js';
-import { saveEntries, saveRitalinEntries, saveWorkEntries, getToken, setToken, clearToken, hasToken, loadAsthmaSyncedIds, saveAsthmaSyncedIds, loadRitalinSyncedIds, saveRitalinSyncedIds, loadWorkSyncedIds, saveWorkSyncedIds } from './storage.js';
+import { makeEventKind, pendingUploads, hasNothingToUpload, uploadPending, downloadAll, flushAllDeletes } from './syncActions.js';
+import { createSerialQueue } from './syncQueue.js';
+import { saveEntries, saveRitalinEntries, saveWorkEntries, getToken, setToken, clearToken, hasToken, loadAsthmaSyncedIds, saveAsthmaSyncedIds, loadAsthmaPendingDeletes, saveAsthmaPendingDeletes, loadRitalinPendingDeletes, saveRitalinPendingDeletes, loadWorkPendingDeletes, saveWorkPendingDeletes, loadRitalinSyncedIds, saveRitalinSyncedIds, loadWorkSyncedIds, saveWorkSyncedIds } from './storage.js';
 import { apiGenerateCode, apiGenerateToken, apiFetchCode, apiUploadEvents, apiDownloadEvents, apiUploadRitalinEvents, apiDownloadRitalinEvents, apiDeleteEvents, apiDeleteRitalinEvents, apiUploadWorkEvents, apiDownloadWorkEvents, apiDeleteWorkEvents, apiFetchStatus } from './api.js';
 import { toast, updateSyncStatus as renderSyncStatus, renderBackendWarning } from './ui.js';
 import { backendWarning } from './backendStatus.js';
@@ -43,7 +44,9 @@ const eventKindSpecs = {
     saveSyncedIds: saveAsthmaSyncedIds,
     apiUpload: apiUploadEvents,
     apiDownload: apiDownloadEvents,
-    apiDelete: apiDeleteEvents
+    apiDelete: apiDeleteEvents,
+    loadPendingDeletes: loadAsthmaPendingDeletes,
+    savePendingDeletes: saveAsthmaPendingDeletes
   },
   ritalin: {
     name: 'ritalin',
@@ -52,7 +55,9 @@ const eventKindSpecs = {
     saveSyncedIds: saveRitalinSyncedIds,
     apiUpload: apiUploadRitalinEvents,
     apiDownload: apiDownloadRitalinEvents,
-    apiDelete: apiDeleteRitalinEvents
+    apiDelete: apiDeleteRitalinEvents,
+    loadPendingDeletes: loadRitalinPendingDeletes,
+    savePendingDeletes: saveRitalinPendingDeletes
   },
   work: {
     name: 'work',
@@ -61,7 +66,9 @@ const eventKindSpecs = {
     saveSyncedIds: saveWorkSyncedIds,
     apiUpload: apiUploadWorkEvents,
     apiDownload: apiDownloadWorkEvents,
-    apiDelete: apiDeleteWorkEvents
+    apiDelete: apiDeleteWorkEvents,
+    loadPendingDeletes: loadWorkPendingDeletes,
+    savePendingDeletes: saveWorkPendingDeletes
   }
 };
 
@@ -101,6 +108,15 @@ function updateSyncStatus() {
   });
 }
 
+/** @returns {void} */
+function showSessionExpired() {
+  renderSyncStatus(false, {
+    syncStatusText, syncStatusDot, syncSetupSection, syncConfiguredSection,
+    syncFromCloudBtn, syncToCloudBtn
+  });
+  if (syncStatusText) syncStatusText.textContent = 'Session expired — reconnect';
+}
+
 /** @returns {Promise<void>} */
 async function checkLoginOnStartup() {
   const token = getToken();
@@ -113,11 +129,7 @@ async function checkLoginOnStartup() {
     // A slow response must not overwrite a newer sign-in or disconnect.
     if (getToken() !== token) return;
     if (/** @type {{status?: number}} */ (error)?.status === 401) {
-      renderSyncStatus(false, {
-        syncStatusText, syncStatusDot, syncSetupSection, syncConfiguredSection,
-        syncFromCloudBtn, syncToCloudBtn
-      });
-      if (syncStatusText) syncStatusText.textContent = 'Session expired — reconnect';
+      showSessionExpired();
     } else if (syncStatusText) {
       syncStatusText.textContent = 'Connection unavailable';
       if (syncStatusDot) syncStatusDot.classList.remove('connected');
@@ -236,13 +248,17 @@ async function showCode() {
 }
 
 /** @returns {Promise<void>} */
-async function syncToCloud() {
+const syncToCloud = () => enqueueSync(runSyncToCloud);
+
+/** @returns {Promise<void>} */
+async function runSyncToCloud() {
   const token = getToken();
   if (!token) {
     toast('Please set up cloud sync first');
     return;
   }
 
+  await flushAllDeletes(eventKinds, token);
   const pending = pendingUploads(eventKinds);
 
   if (hasNothingToUpload(pending)) {
@@ -266,7 +282,10 @@ async function syncToCloud() {
 }
 
 /** @returns {Promise<void>} */
-async function syncFromCloud() {
+const syncFromCloud = () => enqueueSync(runSyncFromCloud);
+
+/** @returns {Promise<void>} */
+async function runSyncFromCloud() {
   const token = getToken();
   if (!token) {
     toast('Please set up cloud sync first');
@@ -277,6 +296,7 @@ async function syncFromCloud() {
     syncFromCloudBtn.disabled = true;
     syncFromCloudBtn.textContent = 'Syncing...';
 
+    await flushAllDeletes(eventKinds, token);
     toast(await downloadAll(eventKinds, token));
   } catch (error) {
     toast(/** @type {Error} */ (error).message || 'Sync failed. Check your connection.');
@@ -294,14 +314,41 @@ async function syncFromCloud() {
  * @returns {Promise<void>}
  */
 async function deleteFromCloud(spec, ids) {
+  if (!hasToken()) return;
+  if (ids.length > 0) eventKinds.find((kind) => kind.name === spec.name)?.queueDelete(ids);
+  requestAutoSync();
+}
+
+const SYNC_TASK_TIMEOUT_MS = 30000;
+const enqueueSync = createSerialQueue(SYNC_TASK_TIMEOUT_MS);
+let autoSyncWaiting = false;
+
+/**
+ * Deletes queued cloud deletes, then uploads unsynced events. Silent: the status
+ * card and the manual buttons report; background runs never toast.
+ *
+ * @returns {Promise<void>}
+ */
+async function autoPush() {
+  autoSyncWaiting = false;
   const token = getToken();
-  if (!token || ids.length === 0) return;
+  if (!token || !navigator.onLine) return;
   try {
-    await spec.apiDelete(token, ids);
+    await flushAllDeletes(eventKinds, token);
+    const pending = pendingUploads(eventKinds);
+    if (!hasNothingToUpload(pending)) await uploadPending(eventKinds, pending, token);
+    void refreshBackendStatus();
   } catch (error) {
-    toast('Deleted locally, but cloud delete failed. Sync may restore this event.');
-    console.error(`Failed to delete ${spec.name} events from cloud:`, { ids, error });
+    console.error('Automatic sync failed:', error);
+    if (getToken() === token && /** @type {{status?: number}} */ (error)?.status === 401) showSessionExpired();
   }
+}
+
+/** Pushes local changes to the cloud soon; calls made while a run is already waiting are absorbed. @returns {void} */
+export function requestAutoSync() {
+  if (autoSyncWaiting) return;
+  autoSyncWaiting = true;
+  void enqueueSync(autoPush);
 }
 
 /** @param {string[]} ids @returns {Promise<void>} */
@@ -368,4 +415,9 @@ export function initSyncService({ getEntries, setEntries, getRitalinEntries, set
 
   updateSyncStatus();
   void checkLoginOnStartup();
+  requestAutoSync();
+  window.addEventListener('online', requestAutoSync);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') requestAutoSync();
+  });
 }

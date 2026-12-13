@@ -12,6 +12,10 @@ import { reconcile, unsyncedEntries } from './tracker.js';
  * @property {(token: string) => Promise<() => AppliedDownload>} download
  *   Fetches the cloud events; the returned function reconciles them into local storage.
  * @property {(token: string, ids: string[]) => Promise<void>} remove
+ * @property {(ids: string[]) => void} queueDelete
+ *   Remembers cloud deletes until the server confirms them.
+ * @property {(token: string) => Promise<number>} flushDeletes
+ *   Sends the queued deletes; resolves to how many ids are still queued. Never rejects.
  * @property {() => void} clearLocal
  */
 
@@ -36,6 +40,8 @@ import { reconcile, unsyncedEntries } from './tracker.js';
  * @property {(token: string, events: T[]) => Promise<UploadResult>} apiUpload
  * @property {(token: string) => Promise<{ events: T[] }>} apiDownload
  * @property {(token: string, ids: string[]) => Promise<void>} apiDelete
+ * @property {() => Set<string>} loadPendingDeletes
+ * @property {(ids: Set<string>) => void} savePendingDeletes
  */
 
 /**
@@ -67,8 +73,10 @@ export function makeEventKind(spec, { getEntries, setEntries, onSynced }) {
       };
     },
     async download(token) {
-      const { events } = await spec.apiDownload(token);
+      const { events: cloudEvents } = await spec.apiDownload(token);
       return () => {
+        const pendingDeletes = spec.loadPendingDeletes();
+        const events = cloudEvents.filter((e) => !pendingDeletes.has(e.id));
         const { entries, added, removed } = reconcile(getEntries(), events, spec.loadSyncedIds());
         if (added > 0 || removed > 0) {
           setEntries(entries);
@@ -80,6 +88,20 @@ export function makeEventKind(spec, { getEntries, setEntries, onSynced }) {
       };
     },
     remove: (token, ids) => spec.apiDelete(token, ids),
+    queueDelete: (ids) => spec.savePendingDeletes(new Set([...spec.loadPendingDeletes(), ...ids])),
+    async flushDeletes(token) {
+      const queued = spec.loadPendingDeletes();
+      if (queued.size === 0) return 0;
+      try {
+        await spec.apiDelete(token, [...queued]);
+      } catch (error) {
+        console.error(`Failed to delete ${spec.name} events from cloud:`, error);
+        return queued.size;
+      }
+      const stillQueued = new Set([...spec.loadPendingDeletes()].filter((id) => !queued.has(id)));
+      spec.savePendingDeletes(stillQueued);
+      return stillQueued.size;
+    },
     clearLocal() {
       setEntries([]);
       spec.saveEntries([]);
@@ -138,6 +160,16 @@ export function pendingUploads(kinds) {
  */
 export function hasNothingToUpload(pending) {
   return pending.every((p) => p.count === 0);
+}
+
+/**
+ * @param {EventKind[]} kinds
+ * @param {string} token
+ * @returns {Promise<number>} How many deletes are still waiting for the cloud.
+ */
+export async function flushAllDeletes(kinds, token) {
+  const remaining = await Promise.all(kinds.map((kind) => kind.flushDeletes(token)));
+  return remaining.reduce((sum, count) => sum + count, 0);
 }
 
 /**
