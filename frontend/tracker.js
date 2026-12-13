@@ -234,21 +234,20 @@ export function unsyncedEntries(entries, syncedIds) {
 }
 
 /**
- * Merges cloud events into local ones. The cloud is authoritative for events
- * already synced, so a synced local event missing from the cloud was deleted
- * on another device. Local events never uploaded are always kept.
+ * Merges cloud events into local ones. Only ids the server lists as deleted
+ * are removed locally; an event that is merely missing from the cloud is kept,
+ * so an empty or wrong response cannot wipe local data.
  *
  * @template {UsageEvent | RitalinEvent | WorkEvent} T
  * @param {T[]} localEntries
  * @param {T[]} cloudEntries
- * @param {Set<string>} syncedIds
+ * @param {Set<string>} deletedIds
  * @returns {ReconcileResult<T>}
  */
-export function reconcile(localEntries, cloudEntries, syncedIds) {
-  const cloudIds = new Set(cloudEntries.map((e) => e.id));
+export function reconcile(localEntries, cloudEntries, deletedIds) {
   const localIds = new Set(localEntries.map((e) => e.id));
-  const kept = localEntries.filter((e) => cloudIds.has(e.id) || !syncedIds.has(e.id));
-  const added = cloudEntries.filter((e) => !localIds.has(e.id));
+  const kept = localEntries.filter((e) => !deletedIds.has(e.id));
+  const added = cloudEntries.filter((e) => !localIds.has(e.id) && !deletedIds.has(e.id));
   return {
     entries: [...kept, ...added],
     added: added.length,

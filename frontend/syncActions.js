@@ -38,7 +38,7 @@ import { reconcile, unsyncedEntries } from './tracker.js';
  * @property {() => Set<string>} loadSyncedIds
  * @property {(ids: Set<string>) => void} saveSyncedIds
  * @property {(token: string, events: T[]) => Promise<UploadResult>} apiUpload
- * @property {(token: string) => Promise<{ events: T[] }>} apiDownload
+ * @property {(token: string) => Promise<{ events: T[], deleted: string[] }>} apiDownload
  * @property {(token: string, ids: string[]) => Promise<void>} apiDelete
  * @property {() => Set<string>} loadPendingDeletes
  * @property {(ids: Set<string>) => void} savePendingDeletes
@@ -73,11 +73,11 @@ export function makeEventKind(spec, { getEntries, setEntries, onSynced }) {
       };
     },
     async download(token) {
-      const { events: cloudEvents } = await spec.apiDownload(token);
+      const { events: cloudEvents, deleted } = await spec.apiDownload(token);
       return () => {
         const pendingDeletes = spec.loadPendingDeletes();
         const events = cloudEvents.filter((e) => !pendingDeletes.has(e.id));
-        const { entries, added, removed } = reconcile(getEntries(), events, spec.loadSyncedIds());
+        const { entries, added, removed } = reconcile(getEntries(), events, new Set(deleted ?? []));
         if (added > 0 || removed > 0) {
           setEntries(entries);
           spec.saveEntries(entries);
@@ -201,10 +201,12 @@ export async function uploadPending(kinds, pending, token) {
  *
  * @param {EventKind[]} kinds
  * @param {string} token
+ * @param {() => boolean} [canApply] Asked after the downloads finish; when false nothing local changes.
  * @returns {Promise<string>} The message to show the user.
  */
-export async function downloadAll(kinds, token) {
+export async function downloadAll(kinds, token, canApply = () => true) {
   const downloads = await Promise.all(kinds.map((kind) => kind.download(token)));
+  if (!canApply()) return 'Skipped: busy editing';
   const applied = downloads.map((apply) => apply());
   return describeDownload(
     countsByKind(kinds, applied.map((a) => a.added)),
