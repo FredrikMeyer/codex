@@ -69,6 +69,30 @@ flowchart TD
     Y --> A
 ```
 
+## Step 2 design: server tombstones (decided 2026-12-13)
+
+- **Storage.** A table `event_tombstones(code, kind, id, deleted_at)` with primary
+  key `(code, kind, id)`; `kind` is `asthma`, `ritalin` or `work`. The existing
+  `DELETE /events`, `/ritalin-events` and `/work-events` write a tombstone for
+  every requested id, including ids the server never saw, in the same transaction
+  as the hard delete.
+- **Retention.** 90 days. Expired tombstones are purged lazily on each delete
+  call and are ignored when reading. No scheduler.
+- **Read shape.** The three GET endpoints add one field next to `events`:
+  `{"events": [...], "deleted": ["id1", "id2"]}`. Ids only; `deleted_at` stays
+  server-side. The change is additive, so old clients ignore it and the server
+  can deploy before any client reads it. A `?since=` cursor and a separate
+  endpoint were rejected: overkill for ids-only data, and a separate endpoint
+  costs extra requests and is not atomic with the events read.
+- **Write rule.** An upload of an id that has a live tombstone is ignored and
+  counted as a duplicate (`saved` excludes it). This closes the
+  delete-arrives-before-upload race. It means a deleted id can never be
+  restored, which is fine: ids are UUIDs and an edit always creates a new one.
+- **Client (step 3).** Reconcile removes a local event only if its id is in
+  `deleted`; absence from the cloud stops meaning "deleted". Deletes made before
+  tombstones existed are never seen by a device that had not synced yet; those
+  events stay as ghosts until deleted by hand (one-off, accepted).
+
 ## Consequences
 
 - A delete or edit made offline is retried until the cloud confirms it, so it

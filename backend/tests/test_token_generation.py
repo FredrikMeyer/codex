@@ -70,8 +70,12 @@ def test_token_is_cryptographically_random(client):
     code2 = test_client.post("/generate-code").get_json()["code"]
 
     # Generate tokens for both
-    token1 = test_client.post("/generate-token", json={"code": code1}).get_json()["token"]
-    token2 = test_client.post("/generate-token", json={"code": code2}).get_json()["token"]
+    token1 = test_client.post("/generate-token", json={"code": code1}).get_json()[
+        "token"
+    ]
+    token2 = test_client.post("/generate-token", json={"code": code2}).get_json()[
+        "token"
+    ]
 
     # Tokens should be different
     assert token1 != token2
@@ -97,12 +101,18 @@ def test_each_exchange_issues_a_distinct_valid_token(client):
     test_client, _data_file = client
     code = test_client.post("/generate-code").get_json()["code"]
 
-    token1 = test_client.post("/generate-token", json={"code": code}).get_json()["token"]
-    token2 = test_client.post("/generate-token", json={"code": code}).get_json()["token"]
+    token1 = test_client.post("/generate-token", json={"code": code}).get_json()[
+        "token"
+    ]
+    token2 = test_client.post("/generate-token", json={"code": code}).get_json()[
+        "token"
+    ]
 
     assert token1 != token2
     for token in (token1, token2):
-        response = test_client.get("/code", headers={"Authorization": f"Bearer {token}"})
+        response = test_client.get(
+            "/code", headers={"Authorization": f"Bearer {token}"}
+        )
         assert response.status_code == 200
 
 
@@ -113,7 +123,9 @@ def test_token_issue_time_is_recorded_with_a_timezone(client):
     test_client.post("/generate-token", json={"code": code})
 
     with sqlite3.connect(db_file) as conn:
-        (created_at,) = conn.execute("SELECT created_at FROM auth_tokens WHERE code = ?", (code,)).fetchone()
+        (created_at,) = conn.execute(
+            "SELECT created_at FROM auth_tokens WHERE code = ?", (code,)
+        ).fetchone()
 
     assert created_at.endswith(("+00:00", "Z"))
 

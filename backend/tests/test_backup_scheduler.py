@@ -49,7 +49,9 @@ def test_takes_a_snapshot_as_soon_as_it_starts(db_file: Path, tmp_path: Path) ->
         scheduler.stop()
 
 
-def test_takes_a_new_snapshot_when_the_day_changes(db_file: Path, tmp_path: Path) -> None:
+def test_takes_a_new_snapshot_when_the_day_changes(
+    db_file: Path, tmp_path: Path
+) -> None:
     backup_dir = tmp_path / "backups"
     days = [date(2026, 12, 7)]
     scheduler = BackupScheduler(

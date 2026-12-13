@@ -29,7 +29,7 @@ def test_generate_code_rate_limit(client):
     # First 5 requests should succeed
     for i in range(5):
         response = client.post("/generate-code")
-        assert response.status_code == 200, f"Request {i+1} should succeed"
+        assert response.status_code == 200, f"Request {i + 1} should succeed"
 
     # 6th request should be rate limited
     response = client.post("/generate-code")
@@ -43,7 +43,9 @@ def test_login_rate_limit(client):
     # First 10 requests should succeed (or fail with 400 for invalid code)
     for i in range(10):
         response = client.post("/login", json={"code": "TEST"})
-        assert response.status_code in [200, 400], f"Request {i+1} should not be rate limited"
+        assert response.status_code in [200, 400], (
+            f"Request {i + 1} should not be rate limited"
+        )
 
     # 11th request should be rate limited
     response = client.post("/login", json={"code": "TEST"})
@@ -55,12 +57,13 @@ def test_generate_token_rate_limit(client):
     # First 10 requests should succeed (or fail with 400 for invalid code)
     for i in range(10):
         response = client.post("/generate-token", json={"code": "TEST"})
-        assert response.status_code in [200, 400], f"Request {i+1} should not be rate limited"
+        assert response.status_code in [200, 400], (
+            f"Request {i + 1} should not be rate limited"
+        )
 
     # 11th request should be rate limited
     response = client.post("/generate-token", json={"code": "TEST"})
     assert response.status_code == 429
-
 
 
 def test_rate_limit_includes_retry_after_header(client):

@@ -53,6 +53,7 @@ def server_url(tmp_path_factory):
 
 def _make_event(date, medicine_type, count=1):
     import uuid
+
     return {
         "id": str(uuid.uuid4()),
         "date": date,
@@ -93,10 +94,7 @@ def test_e2e_invalid_code_rejection(server_url):
     """Test that invalid codes and tokens are rejected."""
 
     # Try to login with invalid code
-    response = requests.post(
-        f"{server_url}/login",
-        json={"code": "INVALID"}
-    )
+    response = requests.post(f"{server_url}/login", json={"code": "INVALID"})
     assert response.status_code == 400
     data = response.json()
     assert "error" in data
@@ -117,12 +115,16 @@ def test_e2e_multiple_codes_are_independent(server_url):
     # Generate first code and token
     response1 = requests.post(f"{server_url}/generate-code")
     code1 = response1.json()["code"]
-    token1 = requests.post(f"{server_url}/generate-token", json={"code": code1}).json()["token"]
+    token1 = requests.post(f"{server_url}/generate-token", json={"code": code1}).json()[
+        "token"
+    ]
 
     # Generate second code and token
     response2 = requests.post(f"{server_url}/generate-code")
     code2 = response2.json()["code"]
-    token2 = requests.post(f"{server_url}/generate-token", json={"code": code2}).json()["token"]
+    token2 = requests.post(f"{server_url}/generate-token", json={"code": code2}).json()[
+        "token"
+    ]
 
     assert code1 != code2
 
@@ -151,10 +153,7 @@ def test_e2e_token_generation_flow(server_url):
     code = code_response.json()["code"]
 
     # Step 2: Exchange code for token
-    token_response = requests.post(
-        f"{server_url}/generate-token",
-        json={"code": code}
-    )
+    token_response = requests.post(f"{server_url}/generate-token", json={"code": code})
     assert token_response.status_code == 200
     data = token_response.json()
     assert "token" in data
@@ -165,10 +164,7 @@ def test_e2e_token_generation_flow(server_url):
     assert all(c in "0123456789abcdef" for c in token)
 
     # Step 3: Requesting a token again with the same code issues an independent token
-    token_response2 = requests.post(
-        f"{server_url}/generate-token",
-        json={"code": code}
-    )
+    token_response2 = requests.post(f"{server_url}/generate-token", json={"code": code})
     assert token_response2.status_code == 200
     assert token_response2.json()["token"] != token
 
@@ -181,10 +177,7 @@ def test_e2e_complete_token_auth_workflow(server_url):
     code = code_response.json()["code"]
 
     # Step 2: Generate token
-    token_response = requests.post(
-        f"{server_url}/generate-token",
-        json={"code": code}
-    )
+    token_response = requests.post(f"{server_url}/generate-token", json={"code": code})
     token = token_response.json()["token"]
 
     # Step 3: Save event using token

@@ -38,7 +38,9 @@ class BackupScheduler:
         self._interval_seconds = interval_seconds
         self._today = today
         self._stopping = threading.Event()
-        self._thread = threading.Thread(target=self._run, name="daily-backup", daemon=True)
+        self._thread = threading.Thread(
+            target=self._run, name="daily-backup", daemon=True
+        )
 
     def start(self) -> None:
         self._thread.start()
@@ -57,7 +59,9 @@ class BackupScheduler:
 
     def _backup_once(self) -> None:
         try:
-            created = backup_if_due(self._db_path, self._directory, self._today(), self._keep)
+            created = backup_if_due(
+                self._db_path, self._directory, self._today(), self._keep
+            )
         except Exception:
             logger.exception("Daily database backup failed")
             return
