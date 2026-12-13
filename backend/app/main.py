@@ -111,9 +111,7 @@ class WorkEvent(BaseEvent):
     kind: Literal["worked", "vacation", "sick"] = Field(
         ..., description="'worked', or a whole day off: 'vacation' or 'sick'"
     )
-    hours: float = Field(
-        ..., ge=0, le=24, description="Hours worked; 0 for a day off"
-    )
+    hours: float = Field(..., ge=0, le=24, description="Hours worked; 0 for a day off")
 
     @field_validator("hours")
     @classmethod
@@ -148,7 +146,9 @@ def _event_validation_error_response(
 
 
 def _generate_code() -> str:
-    return "".join(secrets.choice(string.ascii_uppercase + string.digits) for _ in range(6))
+    return "".join(
+        secrets.choice(string.ascii_uppercase + string.digits) for _ in range(6)
+    )
 
 
 def create_app(db_file: str | Path | None = None) -> Flask:
@@ -161,7 +161,9 @@ def create_app(db_file: str | Path | None = None) -> Flask:
     production_value = os.environ.get("PRODUCTION", "false").lower()
     app.config["PRODUCTION"] = production_value in ("true", "1")
     app.config["WEBAUTHN_RP_ID"] = os.environ.get("WEBAUTHN_RP_ID", "fredrikmeyer.net")
-    app.config["WEBAUTHN_ORIGIN"] = os.environ.get("WEBAUTHN_ORIGIN", "https://fredrikmeyer.net")
+    app.config["WEBAUTHN_ORIGIN"] = os.environ.get(
+        "WEBAUTHN_ORIGIN", "https://fredrikmeyer.net"
+    )
 
     # Configure CORS
     allowed_origins = os.environ.get("ALLOWED_ORIGINS", "*")
@@ -276,30 +278,48 @@ def create_app(db_file: str | Path | None = None) -> Flask:
     def list_passkeys() -> Any:
         if sqlite is None:
             return jsonify({"error": "Passkeys require SQLite storage"}), 503
-        code = code_repository.get_code_for_token(request.headers["Authorization"].split()[1])
+        code = code_repository.get_code_for_token(
+            request.headers["Authorization"].split()[1]
+        )
         if code is None:
             return jsonify({"error": "Invalid token"}), 401
-        return jsonify({"passkeys": [
-            {"id": bytes_to_base64url(item["credential_id"]), "label": item.get("label", "Passkey"), "created_at": item["created_at"]}
-            for item in sqlite.list_passkey_credentials(code)
-        ]})
+        return jsonify(
+            {
+                "passkeys": [
+                    {
+                        "id": bytes_to_base64url(item["credential_id"]),
+                        "label": item.get("label", "Passkey"),
+                        "created_at": item["created_at"],
+                    }
+                    for item in sqlite.list_passkey_credentials(code)
+                ]
+            }
+        )
 
     @app.post("/passkeys/label")
     @require_auth()
     def label_passkey() -> Any:
         if sqlite is None:
             return jsonify({"error": "Passkeys require SQLite storage"}), 503
-        code = code_repository.get_code_for_token(request.headers["Authorization"].split()[1])
+        code = code_repository.get_code_for_token(
+            request.headers["Authorization"].split()[1]
+        )
         if code is None:
             return jsonify({"error": "Invalid token"}), 401
         payload = request.get_json(silent=True)
-        if not isinstance(payload, dict) or not isinstance(payload.get("id"), str) or not isinstance(payload.get("label"), str):
+        if (
+            not isinstance(payload, dict)
+            or not isinstance(payload.get("id"), str)
+            or not isinstance(payload.get("label"), str)
+        ):
             return jsonify({"error": "Passkey ID and label are required"}), 400
         label = payload["label"].strip()
         if not label or len(label) > 80:
             return jsonify({"error": "Label must be between 1 and 80 characters"}), 400
         for item in sqlite.list_passkey_credentials(code):
-            if bytes_to_base64url(item["credential_id"]) == payload["id"] and sqlite.rename_passkey(code, item["credential_id"], label):
+            if bytes_to_base64url(item["credential_id"]) == payload[
+                "id"
+            ] and sqlite.rename_passkey(code, item["credential_id"], label):
                 return jsonify({"status": "updated"})
         return jsonify({"error": "Passkey not found"}), 404
 
@@ -309,21 +329,35 @@ def create_app(db_file: str | Path | None = None) -> Flask:
     def remove_passkey() -> Any:
         if sqlite is None:
             return jsonify({"error": "Passkeys require SQLite storage"}), 503
-        code = code_repository.get_code_for_token(request.headers["Authorization"].split()[1])
+        code = code_repository.get_code_for_token(
+            request.headers["Authorization"].split()[1]
+        )
         payload = request.get_json(silent=True)
         if code is None:
             return jsonify({"error": "Invalid token"}), 401
-        if not isinstance(payload, dict) or not isinstance(payload.get("id"), str) or not isinstance(payload.get("verification_token"), str):
+        if (
+            not isinstance(payload, dict)
+            or not isinstance(payload.get("id"), str)
+            or not isinstance(payload.get("verification_token"), str)
+        ):
             return jsonify({"error": "Passkey and verification required"}), 400
         for item in sqlite.list_passkey_credentials(code):
             if bytes_to_base64url(item["credential_id"]) == payload["id"]:
-                result = sqlite.remove_passkey(code, item["credential_id"], payload["verification_token"])
+                result = sqlite.remove_passkey(
+                    code, item["credential_id"], payload["verification_token"]
+                )
                 if result == "ok":
                     return jsonify({"status": "removed"})
                 if result == "last":
-                    return jsonify({"error": "The last passkey requires a verified recovery set with unused codes"}), 409
+                    return jsonify(
+                        {
+                            "error": "The last passkey requires a verified recovery set with unused codes"
+                        }
+                    ), 409
                 if result == "proof":
-                    return jsonify({"error": "Fresh passkey verification required"}), 403
+                    return jsonify(
+                        {"error": "Fresh passkey verification required"}
+                    ), 403
                 break
         return jsonify({"error": "Passkey not found"}), 404
 
@@ -344,13 +378,21 @@ def create_app(db_file: str | Path | None = None) -> Flask:
     def revoke_session() -> Any:
         if sqlite is None:
             return jsonify({"error": "Sessions require SQLite storage"}), 503
-        code = code_repository.get_code_for_token(request.headers["Authorization"].split()[1])
+        code = code_repository.get_code_for_token(
+            request.headers["Authorization"].split()[1]
+        )
         payload = request.get_json(silent=True)
         if code is None:
             return jsonify({"error": "Invalid token"}), 401
-        if not isinstance(payload, dict) or not isinstance(payload.get("id"), str) or not isinstance(payload.get("verification_token"), str):
+        if (
+            not isinstance(payload, dict)
+            or not isinstance(payload.get("id"), str)
+            or not isinstance(payload.get("verification_token"), str)
+        ):
             return jsonify({"error": "Session and verification required"}), 400
-        result = sqlite.revoke_session(code, payload["id"], payload["verification_token"])
+        result = sqlite.revoke_session(
+            code, payload["id"], payload["verification_token"]
+        )
         if result == "ok":
             return jsonify({"status": "revoked"})
         if result == "proof":
@@ -370,16 +412,27 @@ def create_app(db_file: str | Path | None = None) -> Flask:
         handle = sqlite.get_or_create_passkey_user_handle(code)
         challenge_id, challenge = sqlite.create_passkey_challenge("registration", code)
         options = generate_registration_options(
-            rp_id=app.config["WEBAUTHN_RP_ID"], rp_name="Medicine Tracker",
-            user_name=bytes_to_base64url(handle), user_display_name="Medicine Tracker account",
-            user_id=handle, challenge=challenge,
+            rp_id=app.config["WEBAUTHN_RP_ID"],
+            rp_name="Medicine Tracker",
+            user_name=bytes_to_base64url(handle),
+            user_display_name="Medicine Tracker account",
+            user_id=handle,
+            challenge=challenge,
             authenticator_selection=AuthenticatorSelectionCriteria(
                 resident_key=ResidentKeyRequirement.REQUIRED,
                 user_verification=UserVerificationRequirement.REQUIRED,
             ),
-            exclude_credentials=[PublicKeyCredentialDescriptor(id=entry["credential_id"]) for entry in sqlite.list_passkey_credentials(code)],
+            exclude_credentials=[
+                PublicKeyCredentialDescriptor(id=entry["credential_id"])
+                for entry in sqlite.list_passkey_credentials(code)
+            ],
         )
-        return jsonify({"challenge_id": challenge_id, "options": json.loads(options_to_json(options))})
+        return jsonify(
+            {
+                "challenge_id": challenge_id,
+                "options": json.loads(options_to_json(options)),
+            }
+        )
 
     @app.post("/passkeys/register/verify")
     @limiter.limit("10 per minute")
@@ -387,36 +440,54 @@ def create_app(db_file: str | Path | None = None) -> Flask:
     def passkey_registration_verify() -> Any:
         if sqlite is None:
             return jsonify({"error": "Passkeys require SQLite storage"}), 503
-        code = code_repository.get_code_for_token(request.headers["Authorization"].split()[1])
+        code = code_repository.get_code_for_token(
+            request.headers["Authorization"].split()[1]
+        )
         if code is None:
             return jsonify({"error": "Invalid token"}), 401
         payload = request.get_json(silent=True)
-        if not isinstance(payload, dict) or not isinstance(payload.get("challenge_id"), str) or not isinstance(payload.get("credential"), dict):
+        if (
+            not isinstance(payload, dict)
+            or not isinstance(payload.get("challenge_id"), str)
+            or not isinstance(payload.get("credential"), dict)
+        ):
             return jsonify({"error": "Challenge ID and credential are required"}), 400
         label = payload.get("label", "")
         if not isinstance(label, str) or len(label.strip()) > 80:
             return jsonify({"error": "Label must be at most 80 characters"}), 400
-        challenge = sqlite.consume_passkey_challenge(payload["challenge_id"], "registration", code)
+        challenge = sqlite.consume_passkey_challenge(
+            payload["challenge_id"], "registration", code
+        )
         if challenge is None:
             return jsonify({"error": "Invalid or expired challenge"}), 400
         try:
             credential = parse_registration_credential_json(payload["credential"])
             result = verify_registration_response(
-                credential=credential, expected_challenge=challenge,
-                expected_rp_id=app.config["WEBAUTHN_RP_ID"], expected_origin=app.config["WEBAUTHN_ORIGIN"],
+                credential=credential,
+                expected_challenge=challenge,
+                expected_rp_id=app.config["WEBAUTHN_RP_ID"],
+                expected_origin=app.config["WEBAUTHN_ORIGIN"],
                 require_user_verification=True,
             )
-        except (WebAuthnException, ValueError, TypeError, KeyError):
+        except WebAuthnException, ValueError, TypeError, KeyError:
             return jsonify({"error": "Invalid passkey registration"}), 400
         transports = credential.response.transports
         try:
-            sqlite.add_passkey_credential(PasskeyCredential(
-                credential_id=result.credential_id, code=code, public_key=result.credential_public_key,
-                sign_count=result.sign_count, created_at=datetime.now(UTC).isoformat(),
-                label=label.strip() or "Passkey",
-                device_type=result.credential_device_type.value, backed_up=result.credential_backed_up,
-                transports=[transport.value for transport in transports] if transports is not None else None,
-            ))
+            sqlite.add_passkey_credential(
+                PasskeyCredential(
+                    credential_id=result.credential_id,
+                    code=code,
+                    public_key=result.credential_public_key,
+                    sign_count=result.sign_count,
+                    created_at=datetime.now(UTC).isoformat(),
+                    label=label.strip() or "Passkey",
+                    device_type=result.credential_device_type.value,
+                    backed_up=result.credential_backed_up,
+                    transports=[transport.value for transport in transports]
+                    if transports is not None
+                    else None,
+                )
+            )
         except sqlite3.IntegrityError:
             return jsonify({"error": "Passkey already registered"}), 409
         return jsonify({"status": "registered"}), 201
@@ -428,10 +499,16 @@ def create_app(db_file: str | Path | None = None) -> Flask:
             return jsonify({"error": "Passkeys require SQLite storage"}), 503
         challenge_id, challenge = sqlite.create_passkey_challenge("authentication")
         options = generate_authentication_options(
-            rp_id=app.config["WEBAUTHN_RP_ID"], challenge=challenge,
+            rp_id=app.config["WEBAUTHN_RP_ID"],
+            challenge=challenge,
             user_verification=UserVerificationRequirement.REQUIRED,
         )
-        return jsonify({"challenge_id": challenge_id, "options": json.loads(options_to_json(options))})
+        return jsonify(
+            {
+                "challenge_id": challenge_id,
+                "options": json.loads(options_to_json(options)),
+            }
+        )
 
     @app.post("/passkeys/login/verify")
     @limiter.limit("10 per minute")
@@ -439,9 +516,15 @@ def create_app(db_file: str | Path | None = None) -> Flask:
         if sqlite is None:
             return jsonify({"error": "Passkeys require SQLite storage"}), 503
         payload = request.get_json(silent=True)
-        if not isinstance(payload, dict) or not isinstance(payload.get("challenge_id"), str) or not isinstance(payload.get("credential"), dict):
+        if (
+            not isinstance(payload, dict)
+            or not isinstance(payload.get("challenge_id"), str)
+            or not isinstance(payload.get("credential"), dict)
+        ):
             return jsonify({"error": "Challenge ID and credential are required"}), 400
-        challenge = sqlite.consume_passkey_challenge(payload["challenge_id"], "authentication")
+        challenge = sqlite.consume_passkey_challenge(
+            payload["challenge_id"], "authentication"
+        )
         if challenge is None:
             return jsonify({"error": "Invalid or expired challenge"}), 400
         try:
@@ -453,17 +536,26 @@ def create_app(db_file: str | Path | None = None) -> Flask:
             if handle is None or credential.response.user_handle != handle:
                 return jsonify({"error": "Invalid passkey authentication"}), 401
             result = verify_authentication_response(
-                credential=credential, expected_challenge=challenge,
-                expected_rp_id=app.config["WEBAUTHN_RP_ID"], expected_origin=app.config["WEBAUTHN_ORIGIN"],
-                credential_public_key=stored["public_key"], credential_current_sign_count=stored["sign_count"],
+                credential=credential,
+                expected_challenge=challenge,
+                expected_rp_id=app.config["WEBAUTHN_RP_ID"],
+                expected_origin=app.config["WEBAUTHN_ORIGIN"],
+                credential_public_key=stored["public_key"],
+                credential_current_sign_count=stored["sign_count"],
                 require_user_verification=True,
             )
-            if stored.get("device_type") is not None and stored["device_type"] != result.credential_device_type.value:
+            if (
+                stored.get("device_type") is not None
+                and stored["device_type"] != result.credential_device_type.value
+            ):
                 return jsonify({"error": "Invalid passkey authentication"}), 401
-        except (WebAuthnException, ValueError, TypeError, KeyError):
+        except WebAuthnException, ValueError, TypeError, KeyError:
             return jsonify({"error": "Invalid passkey authentication"}), 401
         if not sqlite.update_passkey_after_authentication(
-            result.credential_id, stored["sign_count"], result.new_sign_count, result.credential_backed_up,
+            result.credential_id,
+            stored["sign_count"],
+            result.new_sign_count,
+            result.credential_backed_up,
         ):
             return jsonify({"error": "Authentication state changed; try again"}), 409
         if payload.get("verification_only") is True:
@@ -484,11 +576,15 @@ def create_app(db_file: str | Path | None = None) -> Flask:
     def create_recovery_codes() -> Any:
         if sqlite is None:
             return jsonify({"error": "Recovery codes require SQLite storage"}), 503
-        code = code_repository.get_code_for_token(request.headers["Authorization"].split()[1])
+        code = code_repository.get_code_for_token(
+            request.headers["Authorization"].split()[1]
+        )
         if code is None:
             return jsonify({"error": "Invalid token"}), 401
         payload = request.get_json(silent=True)
-        if not isinstance(payload, dict) or not isinstance(payload.get("verification_token"), str):
+        if not isinstance(payload, dict) or not isinstance(
+            payload.get("verification_token"), str
+        ):
             return jsonify({"error": "Passkey verification required"}), 400
         batch = sqlite.create_recovery_batch(code, payload["verification_token"])
         if batch is None:
@@ -504,11 +600,15 @@ def create_app(db_file: str | Path | None = None) -> Flask:
     def activate_recovery_codes() -> Any:
         if sqlite is None:
             return jsonify({"error": "Recovery codes require SQLite storage"}), 503
-        code = code_repository.get_code_for_token(request.headers["Authorization"].split()[1])
+        code = code_repository.get_code_for_token(
+            request.headers["Authorization"].split()[1]
+        )
         if code is None:
             return jsonify({"error": "Invalid token"}), 401
         payload = request.get_json(silent=True)
-        if not isinstance(payload, dict) or not isinstance(payload.get("batch_id"), str):
+        if not isinstance(payload, dict) or not isinstance(
+            payload.get("batch_id"), str
+        ):
             return jsonify({"error": "Batch ID required"}), 400
         if not sqlite.activate_recovery_batch(code, payload["batch_id"]):
             return jsonify({"error": "Invalid or expired batch"}), 400
@@ -520,7 +620,11 @@ def create_app(db_file: str | Path | None = None) -> Flask:
             return jsonify({"error": "Recovery codes require SQLite storage"}), 503
         payload = request.get_json(silent=True)
         value = payload.get("code") if isinstance(payload, dict) else None
-        value = value.strip().lower() if isinstance(value, str) and len(value) <= 128 else ""
+        value = (
+            value.strip().lower()
+            if isinstance(value, str) and len(value) <= 128
+            else ""
+        )
         status, token = sqlite.redeem_recovery_code(value, get_remote_address())
         if status == "limited":
             return jsonify({"error": "Too many attempts. Try again later."}), 429
@@ -535,7 +639,9 @@ def create_app(db_file: str | Path | None = None) -> Flask:
     def code_signin_status() -> Any:
         if sqlite is None:
             return jsonify({"error": "Account settings require SQLite storage"}), 503
-        code = code_repository.get_code_for_token(request.headers["Authorization"].split()[1])
+        code = code_repository.get_code_for_token(
+            request.headers["Authorization"].split()[1]
+        )
         if code is None:
             return jsonify({"error": "Invalid token"}), 401
         return jsonify({"enabled": sqlite.code_signin_enabled(code)})
@@ -555,7 +661,11 @@ def create_app(db_file: str | Path | None = None) -> Flask:
         if not code:
             return jsonify({"error": "Code is required"}), 400
 
-        if not isinstance(code, str) or (sqlite is not None and not sqlite.code_signin_enabled(code)) or not code_repository.record_login(code):
+        if (
+            not isinstance(code, str)
+            or (sqlite is not None and not sqlite.code_signin_enabled(code))
+            or not code_repository.record_login(code)
+        ):
             return jsonify({"error": "Invalid code"}), 400
 
         return jsonify({"status": "ok"})
@@ -569,7 +679,11 @@ def create_app(db_file: str | Path | None = None) -> Flask:
         if not isinstance(code, str) or not code:
             return jsonify({"error": "Code is required"}), 400
 
-        token = sqlite.exchange_code_for_token(code) if sqlite is not None else code_repository.generate_token(code)
+        token = (
+            sqlite.exchange_code_for_token(code)
+            if sqlite is not None
+            else code_repository.generate_token(code)
+        )
 
         if token is None:
             return jsonify({"error": "Invalid code"}), 400
@@ -719,7 +833,10 @@ def create_app(db_file: str | Path | None = None) -> Flask:
             return jsonify({"error": "Invalid token"}), 401
 
         return jsonify(
-            {"events": log_repository.get_events(code), "deleted": log_repository.get_deleted_ids(code, "asthma")}
+            {
+                "events": log_repository.get_events(code),
+                "deleted": log_repository.get_deleted_ids(code, "asthma"),
+            }
         )
 
     @app.delete("/events")
@@ -865,7 +982,10 @@ def create_app(db_file: str | Path | None = None) -> Flask:
             return jsonify({"error": "Invalid token"}), 401
 
         return jsonify(
-            {"events": log_repository.get_ritalin_events(code), "deleted": log_repository.get_deleted_ids(code, "ritalin")}
+            {
+                "events": log_repository.get_ritalin_events(code),
+                "deleted": log_repository.get_deleted_ids(code, "ritalin"),
+            }
         )
 
     @app.delete("/ritalin-events")
@@ -1011,7 +1131,10 @@ def create_app(db_file: str | Path | None = None) -> Flask:
             return jsonify({"error": "Invalid token"}), 401
 
         return jsonify(
-            {"events": log_repository.get_work_events(code), "deleted": log_repository.get_deleted_ids(code, "work")}
+            {
+                "events": log_repository.get_work_events(code),
+                "deleted": log_repository.get_deleted_ids(code, "work"),
+            }
         )
 
     @app.delete("/work-events")

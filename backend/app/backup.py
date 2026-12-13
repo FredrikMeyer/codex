@@ -42,7 +42,9 @@ def prune_snapshots(directory: Path, keep: int) -> tuple[Path, ...]:
 
 def _write_snapshot(db_path: Path, destination: Path) -> None:
     """Copy to a temporary file and rename, so a partial snapshot is never visible."""
-    fd, tmp_name = tempfile.mkstemp(dir=destination.parent, prefix=".tmp-", suffix=SNAPSHOT_SUFFIX)
+    fd, tmp_name = tempfile.mkstemp(
+        dir=destination.parent, prefix=".tmp-", suffix=SNAPSHOT_SUFFIX
+    )
     os.close(fd)
     tmp = Path(tmp_name)
     try:
@@ -98,7 +100,11 @@ def backup_problems(directory: Path | None, today: date) -> tuple[BackupProblem,
     the hour after midnight UTC.
     """
     if directory is None:
-        return (BackupProblem("backup_not_configured", "Database backups are not configured"),)
+        return (
+            BackupProblem(
+                "backup_not_configured", "Database backups are not configured"
+            ),
+        )
 
     days = [
         day
@@ -110,5 +116,9 @@ def backup_problems(directory: Path | None, today: date) -> tuple[BackupProblem,
 
     newest = max(days)
     if newest < today - timedelta(days=1):
-        return (BackupProblem("backup_stale", f"No database backup since {newest.isoformat()}"),)
+        return (
+            BackupProblem(
+                "backup_stale", f"No database backup since {newest.isoformat()}"
+            ),
+        )
     return ()

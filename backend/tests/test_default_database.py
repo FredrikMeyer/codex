@@ -68,4 +68,9 @@ def test_data_persists_across_restarts(tmp_path: Path) -> None:
 
     with create_app(db_file).test_client() as client:
         token = client.post("/generate-token", json={"code": code}).get_json()["token"]
-        assert client.get("/code", headers={"Authorization": f"Bearer {token}"}).status_code == 200
+        assert (
+            client.get(
+                "/code", headers={"Authorization": f"Bearer {token}"}
+            ).status_code
+            == 200
+        )

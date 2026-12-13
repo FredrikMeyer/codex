@@ -71,8 +71,9 @@ def test_production_mode_handles_string_values(tmp_path: Path, monkeypatch, clea
     for env_value, expected in test_cases:
         monkeypatch.setenv("PRODUCTION", env_value)
         app = create_app(tmp_path / "data.db")
-        assert app.config.get("PRODUCTION") is expected, \
+        assert app.config.get("PRODUCTION") is expected, (
             f"PRODUCTION={env_value} should result in {expected}"
+        )
 
 
 def test_config_is_accessible_throughout_app(tmp_path: Path, monkeypatch, clean_env):
@@ -84,6 +85,5 @@ def test_config_is_accessible_throughout_app(tmp_path: Path, monkeypatch, clean_
 
     with app.app_context():
         from flask import current_app
+
         assert current_app.config.get("PRODUCTION") is True
-
-

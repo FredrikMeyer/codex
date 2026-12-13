@@ -54,7 +54,9 @@ def test_creates_a_restorable_snapshot(db_file: Path, backup_dir: Path) -> None:
     assert _codes_in(created) == ["ABC123"]
 
 
-def test_snapshot_includes_uncheckpointed_wal_data(db_file: Path, backup_dir: Path) -> None:
+def test_snapshot_includes_uncheckpointed_wal_data(
+    db_file: Path, backup_dir: Path
+) -> None:
     writer = SqliteStorage(db_file)
     writer.upsert_code({"code": "WALONLY", "created_at": "2026-12-02T00:00:00+00:00"})
     try:
@@ -76,7 +78,10 @@ def test_leaves_no_temporary_files_behind(db_file: Path, backup_dir: Path) -> No
     backup_if_due(db_file, backup_dir, TODAY)
     backup_if_due(db_file, backup_dir, TODAY)
 
-    assert sorted(p.name for p in backup_dir.iterdir()) == [LOCK_NAME, "codex-2026-12-07.db"]
+    assert sorted(p.name for p in backup_dir.iterdir()) == [
+        LOCK_NAME,
+        "codex-2026-12-07.db",
+    ]
 
 
 def test_does_not_create_a_missing_database(tmp_path: Path, backup_dir: Path) -> None:

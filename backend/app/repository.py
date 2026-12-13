@@ -32,7 +32,9 @@ class CodeRepository:
 
     def create_code(self, code: str) -> None:
         """Store a new authentication code."""
-        self._sqlite.upsert_code(CodeEntry(code=code, created_at=datetime.now(UTC).isoformat()))
+        self._sqlite.upsert_code(
+            CodeEntry(code=code, created_at=datetime.now(UTC).isoformat())
+        )
 
     def record_login(self, code: str) -> bool:
         """
@@ -97,9 +99,13 @@ class LogRepository:
             existing_ids = {e["id"] for e in self._sqlite.get_events(code)}
             existing_ids |= set(self._sqlite.get_tombstoned_ids(code, "asthma"))
             received_at = datetime.now(UTC).isoformat()
-            new_events = [event for event in events if event.get("id") not in existing_ids]
+            new_events = [
+                event for event in events if event.get("id") not in existing_ids
+            ]
             for event in new_events:
-                self._sqlite.insert_event(code, cast(AsthmaMedicineEventData, event), received_at)
+                self._sqlite.insert_event(
+                    code, cast(AsthmaMedicineEventData, event), received_at
+                )
             return len(new_events)
 
     def save_event(self, code: str, event_data: dict[str, Any]) -> None:
@@ -125,9 +131,13 @@ class LogRepository:
             existing_ids = {e["id"] for e in self._sqlite.get_ritalin_events(code)}
             existing_ids |= set(self._sqlite.get_tombstoned_ids(code, "ritalin"))
             received_at = datetime.now(UTC).isoformat()
-            new_events = [event for event in events if event.get("id") not in existing_ids]
+            new_events = [
+                event for event in events if event.get("id") not in existing_ids
+            ]
             for event in new_events:
-                self._sqlite.insert_ritalin_event(code, cast(RitalinEventData, event), received_at)
+                self._sqlite.insert_ritalin_event(
+                    code, cast(RitalinEventData, event), received_at
+                )
             return len(new_events)
 
     def save_ritalin_event(self, code: str, event_data: dict[str, Any]) -> None:
@@ -153,9 +163,13 @@ class LogRepository:
             existing_ids = {e["id"] for e in self._sqlite.get_work_events(code)}
             existing_ids |= set(self._sqlite.get_tombstoned_ids(code, "work"))
             received_at = datetime.now(UTC).isoformat()
-            new_events = [event for event in events if event.get("id") not in existing_ids]
+            new_events = [
+                event for event in events if event.get("id") not in existing_ids
+            ]
             for event in new_events:
-                self._sqlite.insert_work_event(code, cast(WorkEventData, event), received_at)
+                self._sqlite.insert_work_event(
+                    code, cast(WorkEventData, event), received_at
+                )
             return len(new_events)
 
     def save_work_event(self, code: str, event_data: dict[str, Any]) -> None:
