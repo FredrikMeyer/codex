@@ -1,6 +1,6 @@
 # ADR 0001: Automatic sync with a client-side pending-delete queue
 
-Status: proposed, 2026-12-12
+Status: accepted 2026-12-12; step 1 (queue and automatic push) shipped in #145
 
 ## Context
 
