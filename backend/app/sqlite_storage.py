@@ -10,9 +10,19 @@ import secrets
 import sqlite3
 import threading
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal, NotRequired, TypedDict
+
+EventKind = Literal["asthma", "ritalin", "work"]
+
+TOMBSTONE_RETENTION_DAYS = 90
+
+_EVENT_TABLES: dict[EventKind, str] = {
+    "asthma": "asthma_events",
+    "ritalin": "ritalin_events",
+    "work": "work_events",
+}
 
 
 class CodeEntry(TypedDict):
@@ -226,6 +236,14 @@ class SqliteStorage:
                 );
 
                 CREATE INDEX IF NOT EXISTS idx_work_events_code ON work_events(code);
+
+                CREATE TABLE IF NOT EXISTS event_tombstones (
+                    code       TEXT NOT NULL,
+                    kind       TEXT NOT NULL,
+                    id         TEXT NOT NULL,
+                    deleted_at TEXT NOT NULL,
+                    PRIMARY KEY (code, kind, id)
+                );
             """)
             # Serialize schema upgrades across application workers.
             with self._conn:
@@ -630,13 +648,32 @@ class SqliteStorage:
             )
             self._conn.commit()
 
-    def delete_work_event(self, code: str, event_id: str) -> None:
-        """Delete a work-hours event by ID for a user. No-op if not found."""
+    def _delete_event(self, kind: EventKind, code: str, event_id: str, now: datetime | None) -> None:
+        """Hard-delete an event and write its tombstone in one transaction, purging expired tombstones."""
+        now = now or datetime.now(UTC)
+        cutoff = (now - timedelta(days=TOMBSTONE_RETENTION_DAYS)).isoformat()
         with self._lock:
+            self._conn.execute(f"DELETE FROM {_EVENT_TABLES[kind]} WHERE id = ? AND code = ?", (event_id, code))
+            self._conn.execute("DELETE FROM event_tombstones WHERE deleted_at < ?", (cutoff,))
             self._conn.execute(
-                "DELETE FROM work_events WHERE id = ? AND code = ?", (event_id, code)
+                "INSERT OR REPLACE INTO event_tombstones (code, kind, id, deleted_at) VALUES (?, ?, ?, ?)",
+                (code, kind, event_id, now.isoformat()),
             )
             self._conn.commit()
+
+    def get_tombstoned_ids(self, code: str, kind: EventKind, now: datetime | None = None) -> list[str]:
+        """Return the ids deleted within the retention period for a user and event kind."""
+        cutoff = ((now or datetime.now(UTC)) - timedelta(days=TOMBSTONE_RETENTION_DAYS)).isoformat()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id FROM event_tombstones WHERE code = ? AND kind = ? AND deleted_at >= ?",
+                (code, kind, cutoff),
+            ).fetchall()
+            return [row["id"] for row in rows]
+
+    def delete_work_event(self, code: str, event_id: str, now: datetime | None = None) -> None:
+        """Delete a work-hours event by ID for a user and remember the deletion. No-op if not found."""
+        self._delete_event("work", code, event_id, now)
 
     def get_work_events(self, code: str) -> list[StoredWorkEvent]:
         """Return all work-hours events for a user."""
@@ -656,21 +693,13 @@ class SqliteStorage:
                 for row in rows
             ]
 
-    def delete_event(self, code: str, event_id: str) -> None:
-        """Delete an asthma event by ID for a user. No-op if not found."""
-        with self._lock:
-            self._conn.execute(
-                "DELETE FROM asthma_events WHERE id = ? AND code = ?", (event_id, code)
-            )
-            self._conn.commit()
+    def delete_event(self, code: str, event_id: str, now: datetime | None = None) -> None:
+        """Delete an asthma event by ID for a user and remember the deletion. No-op if not found."""
+        self._delete_event("asthma", code, event_id, now)
 
-    def delete_ritalin_event(self, code: str, event_id: str) -> None:
-        """Delete a ritalin event by ID for a user. No-op if not found."""
-        with self._lock:
-            self._conn.execute(
-                "DELETE FROM ritalin_events WHERE id = ? AND code = ?", (event_id, code)
-            )
-            self._conn.commit()
+    def delete_ritalin_event(self, code: str, event_id: str, now: datetime | None = None) -> None:
+        """Delete a ritalin event by ID for a user and remember the deletion. No-op if not found."""
+        self._delete_event("ritalin", code, event_id, now)
 
     def validate_token(self, token: str) -> bool:
         """Return True if the token matches any stored code entry."""

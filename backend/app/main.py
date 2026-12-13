@@ -718,7 +718,9 @@ def create_app(db_file: str | Path | None = None) -> Flask:
         if not code:
             return jsonify({"error": "Invalid token"}), 401
 
-        return jsonify({"events": log_repository.get_events(code)})
+        return jsonify(
+            {"events": log_repository.get_events(code), "deleted": log_repository.get_deleted_ids(code, "asthma")}
+        )
 
     @app.delete("/events")
     @require_auth()
@@ -862,7 +864,9 @@ def create_app(db_file: str | Path | None = None) -> Flask:
         if not code:
             return jsonify({"error": "Invalid token"}), 401
 
-        return jsonify({"events": log_repository.get_ritalin_events(code)})
+        return jsonify(
+            {"events": log_repository.get_ritalin_events(code), "deleted": log_repository.get_deleted_ids(code, "ritalin")}
+        )
 
     @app.delete("/ritalin-events")
     @require_auth()
@@ -1006,7 +1010,9 @@ def create_app(db_file: str | Path | None = None) -> Flask:
         if not code:
             return jsonify({"error": "Invalid token"}), 401
 
-        return jsonify({"events": log_repository.get_work_events(code)})
+        return jsonify(
+            {"events": log_repository.get_work_events(code), "deleted": log_repository.get_deleted_ids(code, "work")}
+        )
 
     @app.delete("/work-events")
     @require_auth()
