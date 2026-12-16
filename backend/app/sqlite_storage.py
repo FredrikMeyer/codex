@@ -150,6 +150,18 @@ class SqliteStorage:
 
                 CREATE INDEX IF NOT EXISTS idx_auth_tokens_code ON auth_tokens(code);
 
+                CREATE TABLE IF NOT EXISTS push_devices (
+                    device_id TEXT PRIMARY KEY,
+                    token_hash TEXT NOT NULL,
+                    endpoint TEXT UNIQUE NOT NULL,
+                    registration TEXT NOT NULL
+                );
+
+                CREATE TRIGGER IF NOT EXISTS remove_revoked_push
+                AFTER DELETE ON auth_tokens BEGIN
+                    DELETE FROM push_devices WHERE token_hash = OLD.token_hash;
+                END;
+
                 CREATE TABLE IF NOT EXISTS passkey_accounts (
                     code TEXT PRIMARY KEY,
                     user_handle BLOB NOT NULL UNIQUE
@@ -234,6 +246,37 @@ class SqliteStorage:
                 for name, sql_type in (("device_type", "TEXT"), ("backed_up", "INTEGER"), ("transports", "TEXT"), ("label", "TEXT NOT NULL DEFAULT 'Passkey'")):
                     if name not in columns:
                         self._conn.execute(f"ALTER TABLE passkey_credentials ADD COLUMN {name} {sql_type}")
+
+    def save_push(self, device: str, digest: str, endpoint: str, registration: str) -> bool:
+        """Bind an installation to a live session, even for shared tokens."""
+        try:
+            with self._lock, self._conn:
+                return self._conn.execute(
+                    """INSERT INTO push_devices(device_id, token_hash, endpoint, registration)
+                       SELECT ?, token_hash, ?, ? FROM auth_tokens WHERE token_hash = ?
+                       ON CONFLICT(device_id) DO UPDATE SET
+                         endpoint = excluded.endpoint, registration = excluded.registration
+                       WHERE push_devices.token_hash = excluded.token_hash""",
+                    (device, endpoint, registration, digest),
+                ).rowcount == 1
+        except sqlite3.IntegrityError:
+            return False
+
+    def get_push(self, device: str, digest: str) -> sqlite3.Row | None:
+        with self._lock:
+            return self._conn.execute(
+                "SELECT * FROM push_devices WHERE device_id = ? AND token_hash = ?",
+                (device, digest),
+            ).fetchone()
+
+    def delete_push(self, device: str, digest: str, registration: str | None = None) -> None:
+        """A late 410 for an expired subscription must not remove its replacement."""
+        with self._lock, self._conn:
+            self._conn.execute(
+                """DELETE FROM push_devices WHERE device_id = ? AND token_hash = ?
+                   AND (? IS NULL OR registration = ?)""",
+                (device, digest, registration, registration),
+            )
 
     def get_codes(self) -> list[CodeEntry]:
         """Return all code entries."""

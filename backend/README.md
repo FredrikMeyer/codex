@@ -159,3 +159,25 @@ uv run ty check app tests
 ```
 
 Type checking is also enforced in CI - all pull requests must pass type checking.
+
+## Optional Web Push
+
+Push is off without both environment variables. Generate a P-256 private key
+once on a trusted machine in the backend directory. Keep the output secret.
+
+```sh
+uv run python -c 'from cryptography.hazmat.primitives.asymmetric import ec; from webauthn.helpers import bytes_to_base64url; print(bytes_to_base64url(ec.generate_private_key(ec.SECP256R1()).private_numbers().private_value.to_bytes(32)))'
+```
+
+Set `VAPID_PRIVATE_KEY` to the output and `VAPID_SUBJECT` to a contact URI
+such as `mailto:admin@example.org` in the server's private Compose `.env`.
+Recreate the container after changing the environment. Keep the key stable
+across deploys. After rotation, disable and re-enable on each device.
+
+The authenticated `GET /push/config` exposes only the public key. Under
+`/push/devices/<uuid>`, POST saves the browser subscription, GET checks
+the registration, DELETE disables it and POST to the `/test` suffix sends
+one encrypted test. Use a separate random UUID per installation. Devices
+belong to the signed-in session and are removed on revocation. Sign in again
+with a passkey if the current token predates hashed sessions. Protect database
+snapshots like the live database, since both contain push subscriptions.
