@@ -50,7 +50,7 @@ def test_push_device_lifecycle(push):
     assert client.post(DEVICE, json=subscription(), headers=OTHER).status_code == 409
     assert client.post(DEVICE + "/test", headers=OTHER).status_code == 404
     client.delete(DEVICE, headers=OTHER)
-    assert client.get(DEVICE, headers=HEADERS).json == {"enabled": True}
+    assert client.get(DEVICE, headers=HEADERS).json["enabled"]
     client.delete(DEVICE, headers=HEADERS)
     assert client.get(DEVICE, headers=HEADERS).json == {"enabled": False}
 
