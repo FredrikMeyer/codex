@@ -232,7 +232,7 @@ export function buildWeeklySummaryHtml(stats) {
  * @param {number} balance
  * @returns {string} e.g. +2.5 h, −1.0 h, 0.0 h
  */
-function formatBalance(balance) {
+export function formatBalance(balance) {
   if (balance === 0) return `${formatHours(0)} h`;
   return `${balance > 0 ? '+' : '−'}${formatHours(Math.abs(balance))} h`;
 }

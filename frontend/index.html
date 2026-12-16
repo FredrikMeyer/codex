@@ -148,6 +148,54 @@
         </details>
       </div>
       </details>
+      <details class="sync-card" id="notifications">
+        <summary>
+          <span class="section-heading"><span class="label">Notifications</span><span class="sync-collapse-chevron" aria-hidden="true">▸</span></span>
+          <span class="subtitle" id="push-state">Off on this device</span>
+        </summary>
+        <p id="push-status" role="status" class="hint"></p>
+        <form id="push-form" hidden>
+          <fieldset>
+            <legend>Work hours</legend>
+            <div class="push-fields">
+              <label>Remind me
+                <select id="push-work">
+                  <option value="off">Off</option>
+                  <option value="daily">Each blank workday</option>
+                  <option value="friday">Friday catch-up</option>
+                </select>
+              </label>
+              <label>Check at <input id="push-at" type="time" value="16:30" required></label>
+            </div>
+            <label><input id="push-month" type="checkbox"> Review the month on its last workday</label>
+            <p class="hint">Skips weekends, Norwegian holidays and days off. Offline saves may take time to reach the server.</p>
+          </fieldset>
+          <fieldset>
+            <legend>Schedule on this device</legend>
+            <div class="push-fields">
+              <label>Time zone <select id="push-zone"></select></label>
+              <label>Pause until <input id="push-resume" type="date" max="9998-12-31"></label>
+            </div>
+          </fieldset>
+          <details class="push-extra">
+            <summary>Other reminders</summary>
+            <p class="hint">Daily checks only ask you to review your log. The app name may appear on your lock screen.</p>
+            <div class="push-fields">
+              <label>Preventive log <input id="push-preventive" type="time"></label>
+              <label>Ritalin log <input id="push-ritalin" type="time"></label>
+            </div>
+            <p class="hint">Leave a time blank to keep that reminder off.</p>
+            <label><input id="push-report" type="checkbox"> Monthly report on the 1st at 10:00</label>
+            <label><input id="push-backup" type="checkbox"> Backup problems at 10:00</label>
+          </details>
+          <div class="button-group">
+            <button type="submit" class="primary" id="push-save">Enable on this device</button>
+            <button type="button" class="ghost" id="push-test" hidden>Send test</button>
+          </div>
+        </form>
+        <button type="button" class="ghost danger" id="push-disable" hidden>Disable on this device</button>
+      </details>
+      <p id="sync-stalled" class="hint" role="status" hidden>Changes have been waiting to sync for over a day. Open Cloud Sync to retry.</p>
     </section>
 
     <div class="tab-panel" data-panel="asthma">
@@ -259,6 +307,7 @@
           <button type="button" id="work-next-month" class="ghost" aria-label="Next month">›</button>
         </div>
         <div class="subtitle">Tap a day to log hours or mark it as a day off. Target: 7.5 h per working day.</div>
+        <div id="work-review" hidden aria-live="polite"></div>
         <div id="work-month" aria-live="polite"></div>
       </section>
     </div>
@@ -324,6 +373,7 @@
 
   <dialog id="work-dialog" aria-labelledby="work-dialog-title">
     <h2 id="work-dialog-title">Work hours</h2>
+    <p class="hint" id="work-note" hidden></p>
     <form method="dialog" id="work-form">
       <div class="field">
         <label for="work-hours-input">Hours worked</label>

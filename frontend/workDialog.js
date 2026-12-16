@@ -49,9 +49,13 @@ export function initWorkDialog(onDecision) {
 
 /**
  * @param {DayRow} day
+ * @param {string} [note]
  * @returns {void}
  */
-export function openWorkDialog(day) {
+export function openWorkDialog(day, note = '') {
+  const info = /** @type {HTMLElement} */ (document.getElementById('work-note'));
+  info.textContent = note;
+  info.hidden = !note;
   editingDate = day.date;
   titleEl.textContent = day.date;
   hoursInput.value = day.entry?.kind === 'worked' ? String(day.entry.hours) : '';

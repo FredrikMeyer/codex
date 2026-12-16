@@ -196,6 +196,7 @@ function clearLocalData() {
   if (confirm('Clear all local data on this device? Your cloud data is unaffected. You can sync it back afterwards.')) {
     eventKinds.forEach((kind) => kind.clearLocal());
     if (_onLocalDataCleared) _onLocalDataCleared();
+    updatePendingWarning();
     toast('Local data cleared');
   }
 }
@@ -248,7 +249,7 @@ async function showCode() {
 }
 
 /** @returns {Promise<void>} */
-const syncToCloud = () => enqueueSync(runSyncToCloud);
+const syncToCloud = () => enqueueSync(runSyncToCloud).finally(updatePendingWarning);
 
 /** @returns {Promise<void>} */
 async function runSyncToCloud() {
@@ -282,7 +283,7 @@ async function runSyncToCloud() {
 }
 
 /** @returns {Promise<void>} */
-const syncFromCloud = () => enqueueSync(runSyncFromCloud);
+const syncFromCloud = () => enqueueSync(runSyncFromCloud).finally(updatePendingWarning);
 
 /** @returns {Promise<void>} */
 async function runSyncFromCloud() {
@@ -346,9 +347,10 @@ async function autoPush() {
 
 /** Pushes local changes to the cloud soon; calls made while a run is already waiting are absorbed. @returns {void} */
 export function requestAutoSync() {
+  updatePendingWarning();
   if (autoSyncWaiting) return;
   autoSyncWaiting = true;
-  void enqueueSync(autoPush);
+  void enqueueSync(autoPush).finally(updatePendingWarning).catch(() => {});
 }
 
 /** @param {string[]} ids @returns {Promise<void>} */
@@ -413,6 +415,7 @@ export function initSyncService({ getEntries, setEntries, getRitalinEntries, set
     }
   });
 
+  window.addEventListener('sync-session-changed', updatePendingWarning);
   updateSyncStatus();
   void checkLoginOnStartup();
   requestAutoSync();
@@ -420,4 +423,16 @@ export function initSyncService({ getEntries, setEntries, getRitalinEntries, set
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') requestAutoSync();
   });
+}
+
+// Only this installation knows when uploads and deletes first began waiting.
+function updatePendingWarning() {
+  const key = 'sync-waiting-since';
+  const pending = hasToken() && (!hasNothingToUpload(pendingUploads(eventKinds)) ||
+    Object.values(eventKindSpecs).some(spec => spec.loadPendingDeletes().size > 0));
+  const since = Number(localStorage.getItem(key)) || Date.now();
+  if (pending) localStorage.setItem(key, String(since));
+  else localStorage.removeItem(key);
+  const warning = document.getElementById('sync-stalled');
+  if (warning) warning.hidden = !pending || Date.now() - since < 86_400_000;
 }

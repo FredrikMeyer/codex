@@ -24,6 +24,24 @@ Offline-friendly web application for tracking daily asthma medication usage.
 - Export usage history as CSV
 - Progressive Web App (installable on mobile devices)
 
+## Notifications
+
+Use HTTPS or localhost and connect Cloud Sync. On iPhone or iPad, open the
+app from the Home Screen on iOS or iPadOS 16.4 or later. Open **Notifications**,
+choose a schedule and select **Enable on this device**. Only this action asks
+for permission. All schedules start off. Use **Send test** to check delivery
+while the app is closed. The server needs [Web Push configuration and a
+timer](../backend/README.md#optional-web-push) for scheduled delivery.
+
+Work reminders open the original date. Friday and month-end reviews highlight
+blank days. Offline edits can reach the server after a reminder is sent.
+A local warning below Cloud Sync indicates changes waiting over 24 hours.
+Medication reminders are log reviews only. Their wording is generic, but the
+operating system may display the installed app name, **Asthma Tracker**.
+
+**Pause until** resumes on the selected date in the chosen zone. **Disable
+on this device** stops all reminders here. Other devices have separate settings.
+
 ## Development
 
 Open `index.html` in a browser. For service worker to function, serve via HTTP:
