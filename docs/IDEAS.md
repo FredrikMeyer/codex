@@ -2,6 +2,12 @@
 
 ## Feature Ideas
 
+### Notifications
+
+The [PWA notification plan](pwa-notifications-plan.md) starts with an optional
+reminder for workdays with no entry. It also covers Friday catch-up, month-end
+review and ideas for private medication and sync reminders.
+
 ### High-value medical insights
 
 **Rescue vs preventive ratio chart**
