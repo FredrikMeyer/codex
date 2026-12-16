@@ -299,11 +299,13 @@ export async function apiDeleteWorkEvents(token, ids) {
 
 /**
  * @param {string} token
+ * @param {AbortSignal} [signal]
  * @returns {Promise<{ events: WorkEvent[] }>}
  */
-export async function apiDownloadWorkEvents(token) {
+export async function apiDownloadWorkEvents(token, signal) {
   const endpoint = '/work-events';
   const response = await fetch(`${backendUrl}/work-events`, {
+    signal,
     method: 'GET',
     headers: { 'Authorization': `Bearer ${token}` }
   });

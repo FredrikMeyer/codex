@@ -57,12 +57,14 @@ export function setToken(token) {
   }
   localStorage.setItem(tokenKey, token);
   clearAccountSyncState();
+  window.dispatchEvent(new Event('sync-session-changed'));
 }
 
 /** @returns {void} */
 export function clearToken() {
   localStorage.removeItem(tokenKey);
   clearAccountSyncState();
+  window.dispatchEvent(new Event('sync-session-changed'));
 }
 
 /** @param {string} key @returns {Set<string>} */
@@ -139,6 +141,7 @@ export function saveWorkPendingDeletes(ids) {
  * Pending deletes are kept: after signing in again to the same account they must still reach the cloud,
  * and for another account they are harmless no-ops. @returns {void} */
 function clearAccountSyncState() {
+  localStorage.removeItem('sync-waiting-since');
   localStorage.removeItem(ASTHMA_SYNCED_IDS_KEY);
   localStorage.removeItem(RITALIN_SYNCED_IDS_KEY);
   localStorage.removeItem(WORK_SYNCED_IDS_KEY);

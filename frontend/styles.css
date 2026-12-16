@@ -647,3 +647,65 @@ dialog h2 {
 .weekly-summary .weekly-delta.worse  { color: #c0392b; }
 .weekly-summary .weekly-delta.same   { color: #888; }
 .weekly-summary .weekly-none         { color: #888; font-size: 0.85rem; }
+
+#notifications {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+#notifications > summary, .push-fields {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+#notifications .section-heading { margin: 0; }
+#push-form fieldset {
+  border: 0;
+  padding: 0;
+  margin: 16px 0;
+  min-width: 0;
+}
+#push-form legend, .push-extra summary {
+  padding: 0;
+  font-weight: 700;
+  margin-bottom: 10px;
+}
+.push-extra { margin: 14px 0; }
+.push-extra summary { cursor: pointer; }
+#push-form label {
+  min-width: 0;
+  font-size: .92rem;
+  font-weight: 500;
+  margin: 6px 0;
+}
+.push-fields label { flex: 1 1 205px; }
+.push-fields select, .push-fields input {
+  color-scheme: dark;
+  background: var(--surface);
+  border: 1px solid var(--muted);
+  border-radius: 10px;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  display: block;
+  padding: 8px;
+  margin-top: 5px;
+  color: var(--text);
+  font-size: 1rem;
+}
+#push-form input[type=checkbox] { accent-color: var(--accent); width: 18px; height: 18px; vertical-align: middle; }
+#push-form .button-group { flex-wrap: wrap; }
+#push-disable { margin-top: 10px; }
+#work-review { margin: 12px 0; }
+#work-review button { margin: 4px 6px 4px 0; }
+.work-day.missing { outline: 1px solid var(--accent-work); }
+
+/* Keep the shared settings card within the viewport on narrow phones. */
+@media (max-width: 480px) {
+  main { grid-template-columns: minmax(0, 1fr); }
+  .tab-panel .field-row { grid-template-columns: 1fr; }
+  .tab-panel .section-heading { flex-wrap: wrap; }
+  #push-status { overflow-wrap: anywhere; }
+}

@@ -128,3 +128,21 @@ interface BackendWarning {
   label: string;
   messages: string[];
 }
+
+interface ReminderPreferences {
+  zone: string;
+  resume: string | null;
+  work: string;
+  at: string;
+  monthEnd: boolean;
+  preventive: string | null;
+  ritalin: string | null;
+  report: boolean;
+  backup: boolean;
+}
+
+interface DeviceStatus {
+  enabled: boolean;
+  preferences?: ReminderPreferences;
+  nextCheck?: string | null;
+}
