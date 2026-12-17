@@ -4,12 +4,16 @@ import { formatHours } from './workHours.js';
 
 const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+/** @type {number | undefined} */
+let toastTimer;
+
 /** @param {string} message @returns {void} */
 export function toast(message) {
   const toastEl = /** @type {HTMLElement} */ (document.getElementById('toast'));
   toastEl.textContent = message;
   toastEl.classList.add('show');
-  setTimeout(() => toastEl.classList.remove('show'), 1800);
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => toastEl.classList.remove('show'), 1800);
 }
 
 /**

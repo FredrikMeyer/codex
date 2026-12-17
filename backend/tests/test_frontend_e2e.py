@@ -1590,6 +1590,14 @@ def log_one_ventoline_dose(page: Page) -> None:
     expect(page.locator(".entry")).to_have_count(1)
 
 
+def test_automatic_push_with_no_changes_is_silent(page: Page, frontend_url: str, backend_url):
+    sign_in_with_backend(page, backend_url, "AUTOIDLE")
+    page.goto(frontend_url)
+    with page.expect_response("**/status"):
+        page.evaluate("window.dispatchEvent(new Event('online'))")
+    expect(page.locator("#toast")).to_be_empty()
+
+
 def test_new_entry_uploads_without_pressing_sync(page: Page, frontend_url: str, backend_url):
     base_url, token = sign_in_with_backend(page, backend_url, "AUTOPUSH")
     page.goto(frontend_url)
@@ -1597,6 +1605,7 @@ def test_new_entry_uploads_without_pressing_sync(page: Page, frontend_url: str, 
     log_one_ventoline_dose(page)
 
     wait_for_cloud_asthma_event_count(page, base_url, token, 1)
+    expect(page.locator("#toast.show")).to_have_text("✓ Synced to cloud")
 
 
 def test_failed_cloud_delete_is_retried_and_not_resurrected(page: Page, frontend_url: str, backend_url):
@@ -1612,8 +1621,10 @@ def test_failed_cloud_delete_is_retried_and_not_resurrected(page: Page, frontend
             route.continue_()
 
     page.route("**/events", fail_deletes)
-    page.locator(".entry").first.locator("button.ghost").click()
+    with page.expect_response("**/status"):
+        page.locator(".entry").first.locator("button.ghost").click()
     expect(page.locator("#entries")).to_contain_text("No history yet")
+    expect(page.locator("#toast")).to_have_text("Entry removed")
 
     open_sync_card(page)
     page.locator("#sync-from-cloud").click()
@@ -1627,6 +1638,7 @@ def test_failed_cloud_delete_is_retried_and_not_resurrected(page: Page, frontend
     page.unroute("**/events")
     page.evaluate("window.dispatchEvent(new Event('online'))")
     wait_for_cloud_asthma_event_count(page, base_url, token, 0)
+    expect(page.locator("#toast.show")).to_have_text("✓ Synced to cloud")
 
 
 def test_reconnecting_keeps_pending_deletes(page: Page, frontend_url: str, backend_url):
@@ -1652,3 +1664,4 @@ def test_automatic_push_shows_session_expired(page: Page, frontend_url: str, bac
     log_one_ventoline_dose(page)
 
     expect(page.locator("#sync-status-text")).to_contain_text("Session expired")
+    expect(page.locator("#toast")).to_have_text("Saved")

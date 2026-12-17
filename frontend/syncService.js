@@ -270,7 +270,8 @@ async function runSyncToCloud() {
     syncToCloudBtn.disabled = true;
     syncToCloudBtn.textContent = 'Syncing...';
 
-    toast(await uploadPending(eventKinds, pending, token));
+    const { message } = await uploadPending(eventKinds, pending, token);
+    toast(message);
   } catch (error) {
     toast('Sync failed. Check your connection.');
     console.error('Sync error:', error);
@@ -324,8 +325,7 @@ const enqueueSync = createSerialQueue(SYNC_TASK_TIMEOUT_MS);
 let autoSyncWaiting = false;
 
 /**
- * Deletes queued cloud deletes, then uploads unsynced events. Silent: the status
- * card and the manual buttons report; background runs never toast.
+ * Confirm only runs that pushed changes and left no failed operations.
  *
  * @returns {Promise<void>}
  */
@@ -334,9 +334,14 @@ async function autoPush() {
   const token = getToken();
   if (!token || !navigator.onLine) return;
   try {
-    await flushAllDeletes(eventKinds, token);
+    const deletes = await flushAllDeletes(eventKinds, token);
     const pending = pendingUploads(eventKinds);
-    if (!hasNothingToUpload(pending)) await uploadPending(eventKinds, pending, token);
+    const synced = hasNothingToUpload(pending)
+      ? deletes.confirmed > 0
+      : (await uploadPending(eventKinds, pending, token)).success;
+    if (synced && deletes.remaining === 0 && getToken() === token) {
+      toast('✓ Synced to cloud');
+    }
     void refreshBackendStatus();
   } catch (error) {
     console.error('Automatic sync failed:', error);
