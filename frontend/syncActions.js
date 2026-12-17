@@ -14,8 +14,8 @@ import { reconcile, unsyncedEntries } from './tracker.js';
  * @property {(token: string, ids: string[]) => Promise<void>} remove
  * @property {(ids: string[]) => void} queueDelete
  *   Remembers cloud deletes until the server confirms them.
- * @property {(token: string) => Promise<number>} flushDeletes
- *   Sends the queued deletes; resolves to how many ids are still queued. Never rejects.
+ * @property {(token: string) => Promise<DeleteResult>} flushDeletes
+ *   Sends queued deletes and keeps unconfirmed ids for the next run.
  * @property {() => void} clearLocal
  */
 
@@ -25,6 +25,8 @@ import { reconcile, unsyncedEntries } from './tracker.js';
  * @property {(token: string) => Promise<UploadResult>} upload
  * @property {() => void} markSynced
  */
+
+/** @typedef {{ confirmed: number, remaining: number }} DeleteResult */
 
 /** @typedef {{ added: number, removed: number }} AppliedDownload */
 
@@ -91,16 +93,16 @@ export function makeEventKind(spec, { getEntries, setEntries, onSynced }) {
     queueDelete: (ids) => spec.savePendingDeletes(new Set([...spec.loadPendingDeletes(), ...ids])),
     async flushDeletes(token) {
       const queued = spec.loadPendingDeletes();
-      if (queued.size === 0) return 0;
+      if (queued.size === 0) return { confirmed: 0, remaining: 0 };
       try {
         await spec.apiDelete(token, [...queued]);
       } catch (error) {
         console.error(`Failed to delete ${spec.name} events from cloud:`, error);
-        return queued.size;
+        return { confirmed: 0, remaining: queued.size };
       }
       const stillQueued = new Set([...spec.loadPendingDeletes()].filter((id) => !queued.has(id)));
       spec.savePendingDeletes(stillQueued);
-      return stillQueued.size;
+      return { confirmed: queued.size, remaining: stillQueued.size };
     },
     clearLocal() {
       setEntries([]);
@@ -165,11 +167,14 @@ export function hasNothingToUpload(pending) {
 /**
  * @param {EventKind[]} kinds
  * @param {string} token
- * @returns {Promise<number>} How many deletes are still waiting for the cloud.
+ * @returns {Promise<DeleteResult>}
  */
 export async function flushAllDeletes(kinds, token) {
-  const remaining = await Promise.all(kinds.map((kind) => kind.flushDeletes(token)));
-  return remaining.reduce((sum, count) => sum + count, 0);
+  const results = await Promise.all(kinds.map((kind) => kind.flushDeletes(token)));
+  return {
+    confirmed: results.reduce((sum, r) => sum + r.confirmed, 0),
+    remaining: results.reduce((sum, r) => sum + r.remaining, 0)
+  };
 }
 
 /**
@@ -178,21 +183,25 @@ export async function flushAllDeletes(kinds, token) {
  * @param {EventKind[]} kinds
  * @param {PendingUpload[]} pending  One per kind, from {@link pendingUploads}.
  * @param {string} token
- * @returns {Promise<string>} The message to show the user.
+ * @returns {Promise<{success: boolean, message: string}>}
  */
 export async function uploadPending(kinds, pending, token) {
   const results = await Promise.all(pending.map((p) => p.upload(token)));
-  pending.forEach((p) => p.markSynced());
+  pending.forEach((p, i) => {
+    if (results[i].errorCount === 0) p.markSynced();
+  });
 
   const totalErrors = results.reduce((sum, r) => sum + r.errorCount, 0);
   const totalSuccess = results.reduce((sum, r) => sum + r.successCount, 0);
 
   if (totalErrors === 0) {
-    return `✓ Synced ${describeCombinedCount(countsByKind(kinds, results.map((r) => r.successCount)))} to cloud`;
+    const counts = countsByKind(kinds, results.map((r) => r.successCount));
+    return { success: true, message: `✓ Synced ${describeCombinedCount(counts)} to cloud` };
   }
-  return totalSuccess > 0
+  const message = totalSuccess > 0
     ? `⚠ Synced ${totalSuccess} events, ${totalErrors} failed`
     : '✗ Sync failed. Check your connection.';
+  return { success: false, message };
 }
 
 /**
