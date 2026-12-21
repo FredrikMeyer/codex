@@ -57,6 +57,65 @@ export function renderBackendWarning(warning) {
   }));
 }
 
+const HISTORY_PAGE_SIZE = 10;
+
+/**
+ * Keep the current page per history, including across edits and cloud syncs.
+ * @param {string} entriesId
+ * @param {string} emptyMessage
+ */
+function createHistoryPager(entriesId, emptyMessage) {
+  let page = 1;
+
+  /**
+   * @template {{date: string}} T
+   * @param {T[]} events
+   * @param {(entriesEl: HTMLElement, date: string, dayEvents: T[]) => void} renderDay
+   */
+  return function renderHistory(events, renderDay) {
+    const entriesEl = /** @type {HTMLElement} */ (document.getElementById(entriesId));
+    const nav = /** @type {HTMLElement} */ (document.getElementById(`${entriesId}-pagination`));
+    const newer = /** @type {HTMLButtonElement} */ (nav.querySelector('.newer'));
+    const older = /** @type {HTMLButtonElement} */ (nav.querySelector('.older'));
+    const label = /** @type {HTMLElement} */ (nav.querySelector('[role="status"]'));
+
+    /** @type {Map<string, T[]>} */
+    const byDate = new Map();
+    for (const event of events) {
+      const day = byDate.get(event.date);
+      if (day) day.push(event);
+      else byDate.set(event.date, [event]);
+    }
+    const days = [...byDate].sort(([a], [b]) => Temporal.PlainDate.compare(b, a));
+    const pageCount = Math.max(1, Math.ceil(days.length / HISTORY_PAGE_SIZE));
+    nav.hidden = pageCount === 1;
+
+    /** @param {number} target */
+    function showPage(target) {
+      page = Math.max(1, Math.min(target, pageCount));
+      newer.disabled = page === 1;
+      older.disabled = page === pageCount;
+      label.textContent = `Page ${page} of ${pageCount}`;
+      entriesEl.replaceChildren();
+      if (!days.length) {
+        entriesEl.innerHTML = `<div class="hint">${emptyMessage}</div>`;
+        return;
+      }
+      const start = (page - 1) * HISTORY_PAGE_SIZE;
+      for (const [date, dayEvents] of days.slice(start, start + HISTORY_PAGE_SIZE)) {
+        renderDay(entriesEl, date, dayEvents);
+      }
+    }
+
+    newer.onclick = () => showPage(page - 1);
+    older.onclick = () => showPage(page + 1);
+    showPage(page);
+  };
+}
+
+const showAsthmaHistory = createHistoryPager('entries', 'No history yet. Save your first day.');
+const showRitalinHistory = createHistoryPager('ritalin-entries', 'No history yet. Log your first dose.');
+
 /**
  * @param {UsageEvent[]} events
  * @param {(date: string) => void} onDeleteDate
@@ -64,18 +123,11 @@ export function renderBackendWarning(warning) {
  * @returns {void}
  */
 export function renderAsthmaHistory(events, onDeleteDate, onEditEntry) {
-  const entriesEl = /** @type {HTMLElement} */ (document.getElementById('entries'));
-  entriesEl.innerHTML = '';
-  const dates = [...new Set(events.map((e) => e.date))].sort((a, b) => Temporal.PlainDate.compare(b, a));
-  if (!dates.length) {
-    entriesEl.innerHTML = '<div class="hint">No history yet. Save your first day.</div>';
-    return;
-  }
-  for (const date of dates) {
+  showAsthmaHistory(events, (entriesEl, date, dayEvents) => {
     const item = document.createElement('div');
     item.className = 'entry';
-    const sprayTotal = sumForType(events, date, 'spray');
-    const ventolineTotal = sumForType(events, date, 'ventoline');
+    const sprayTotal = sumForType(dayEvents, date, 'spray');
+    const ventolineTotal = sumForType(dayEvents, date, 'ventoline');
     const total = sprayTotal + ventolineTotal;
     const breakdown = [];
     if (sprayTotal > 0) breakdown.push(`Spray: ${sprayTotal}`);
@@ -92,7 +144,6 @@ export function renderAsthmaHistory(events, onDeleteDate, onEditEntry) {
     entriesEl.appendChild(item);
 
     if (onEditEntry) {
-      const dayEvents = events.filter((e) => e.date === date);
       for (const event of dayEvents) {
         const subRow = document.createElement('div');
         subRow.className = 'entry-subrow';
@@ -108,7 +159,7 @@ export function renderAsthmaHistory(events, onDeleteDate, onEditEntry) {
         entriesEl.appendChild(subRow);
       }
     }
-  }
+  });
 }
 
 /** @param {UsageEvent[]} events @returns {void} */
@@ -125,15 +176,7 @@ export function renderAsthmaChart(events) {
  * @returns {void}
  */
 export function renderRitalinHistory(events, onDeleteDate, onEditEntry) {
-  const entriesEl = /** @type {HTMLElement} */ (document.getElementById('ritalin-entries'));
-  entriesEl.innerHTML = '';
-  const dates = [...new Set(events.map((e) => e.date))].sort((a, b) => Temporal.PlainDate.compare(b, a));
-  if (!dates.length) {
-    entriesEl.innerHTML = '<div class="hint">No history yet. Log your first dose.</div>';
-    return;
-  }
-  for (const date of dates) {
-    const dayEvents = events.filter((e) => e.date === date);
+  showRitalinHistory(events, (entriesEl, date, dayEvents) => {
     const total = dayEvents.reduce((sum, e) => sum + e.count, 0);
     const times = dayEvents
       .filter((e) => e.timestamp)
@@ -165,7 +208,7 @@ export function renderRitalinHistory(events, onDeleteDate, onEditEntry) {
         entriesEl.appendChild(subRow);
       }
     }
-  }
+  });
 }
 
 /** @param {RitalinEvent[]} events @returns {void} */
