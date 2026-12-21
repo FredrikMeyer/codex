@@ -134,6 +134,10 @@ def _open_sync_card(page: Page, day: date) -> None:
     page.locator("#sync-card > summary").click()
 
 
+def _open_older_history(page: Page, day: date) -> None:
+    page.get_by_role("button", name="Older").click()
+
+
 def _open_todays_work_dialog(page: Page, day: date) -> None:
     page.locator(f".work-day[data-date='{day.isoformat()}']").click()
 
@@ -171,6 +175,13 @@ SCENARIOS: tuple[Scenario, ...] = (
         "Asthma tab with two weeks of preventive and rescue doses",
         ready=".entry",
         seed=lambda today: {ASTHMA_KEY: asthma_history(today)},
+    ),
+    Scenario(
+        "asthma-history-older",
+        "Older days on the last page of asthma history",
+        ready="#entries-pagination .older:disabled",
+        seed=lambda today: {ASTHMA_KEY: asthma_history(today)},
+        act=_open_older_history,
     ),
     Scenario(
         "ritalin-empty",

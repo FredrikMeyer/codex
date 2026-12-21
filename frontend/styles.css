@@ -264,6 +264,16 @@ button:disabled {
   border-color: #10b981 !important;
 }
 
+.history-pagination:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
 .entries {
   display: grid;
   gap: 10px;
@@ -582,6 +592,8 @@ button.work-primary {
 
 @media (max-width: 600px) {
   body { padding: 16px; }
+  .tab-panel .field-row { grid-template-columns: 1fr; }
+  .entry .breakdown { display: block; }
   .actions { flex-direction: column; }
   .counter { grid-template-columns: repeat(3, 1fr); }
   .code-input-group { flex-direction: column; }
