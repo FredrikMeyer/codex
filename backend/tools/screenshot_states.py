@@ -85,6 +85,24 @@ def ritalin_history(today: date) -> list[dict[str, object]]:
     ]
 
 
+def sparse_medication_history(today: date) -> Mapping[str, object]:
+    """Matching gaps in both charts, including the first and last days of the window."""
+    days = [today - timedelta(days=age) for age in (1, 2, 5, 7, 8, 12, 16, 17, 18, 23, 26)]
+    return {
+        ASTHMA_KEY: [
+            _event("spray", day, 8, type="spray", count=2, preventive=True)
+            for day in days
+        ] + [
+            _event("ventoline", day, 14, type="ventoline", count=1, preventive=False)
+            for day in days[::2]
+        ],
+        RITALIN_KEY: [
+            _event("ritalin", day, 8, count=1 + index % 2)
+            for index, day in enumerate(days)
+        ],
+    }
+
+
 def work_history(today: date) -> list[dict[str, object]]:
     """Every workday of the month up to and including today: 7.5 h, with a vacation and a sick day."""
     first = today.replace(day=1)
@@ -195,6 +213,19 @@ SCENARIOS: tuple[Scenario, ...] = (
         tab="ritalin",
         ready=".entry",
         seed=lambda today: {RITALIN_KEY: ritalin_history(today)},
+    ),
+    Scenario(
+        "asthma-chart-gaps",
+        "Asthma trend with unlogged days",
+        ready="#chart svg",
+        seed=sparse_medication_history,
+    ),
+    Scenario(
+        "ritalin-chart-gaps",
+        "Ritalin trend with unlogged days",
+        tab="ritalin",
+        ready="#ritalin-chart svg",
+        seed=sparse_medication_history,
     ),
     Scenario(
         "work-empty",

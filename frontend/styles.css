@@ -592,6 +592,7 @@ button.work-primary {
 
 @media (max-width: 600px) {
   body { padding: 16px; }
+  #chart .axis-label, #ritalin-chart .axis-label { font-size: 16px; }
   .tab-panel .field-row { grid-template-columns: 1fr; }
   .entry .breakdown { display: block; }
   .actions { flex-direction: column; }
