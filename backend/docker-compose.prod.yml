@@ -13,6 +13,8 @@ services:
     environment:
       - PRODUCTION=true
       - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-https://fredrikmeyer.github.io}
+      - VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY:-}
+      - VAPID_SUBJECT=${VAPID_SUBJECT:-}
       - DB_FILE=/app/data/codex.db
       - BACKUP_DIR=/app/data/backups
 
