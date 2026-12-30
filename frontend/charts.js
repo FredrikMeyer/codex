@@ -7,7 +7,8 @@ import { aggregateByDate, aggregateRitalinByDate } from './tracker.js';
 export function buildAsthmaChartSvg(events) {
   const data = aggregateByDate(events);
 
-  if (data.length === 0) {
+  const maxDoses = Math.max(...data.map((d) => d.preventive + d.rescue));
+  if (maxDoses <= 0) {
     return null;
   }
 
@@ -20,7 +21,6 @@ export function buildAsthmaChartSvg(events) {
   const chartWidth = WIDTH - PAD_LEFT - PAD_RIGHT;
   const chartHeight = HEIGHT - PAD_TOP - PAD_BOTTOM;
 
-  const maxDoses = Math.max(...data.map((d) => d.preventive + d.rescue));
   const barGroupWidth = chartWidth / data.length;
   const barWidth = Math.min(barGroupWidth * 0.6, 24);
   /** @param {number} value @returns {number} */
@@ -58,7 +58,8 @@ export function buildAsthmaChartSvg(events) {
 export function buildRitalinChartSvg(events) {
   const data = aggregateRitalinByDate(events);
 
-  if (data.length === 0) {
+  const maxDoses = Math.max(...data.map((d) => d.count));
+  if (maxDoses <= 0) {
     return null;
   }
 
@@ -71,7 +72,6 @@ export function buildRitalinChartSvg(events) {
   const chartWidth = WIDTH - PAD_LEFT - PAD_RIGHT;
   const chartHeight = HEIGHT - PAD_TOP - PAD_BOTTOM;
 
-  const maxDoses = Math.max(...data.map((d) => d.count));
   const barGroupWidth = chartWidth / data.length;
   const barWidth = Math.min(barGroupWidth * 0.6, 24);
   /** @param {number} value @returns {number} */
@@ -83,7 +83,9 @@ export function buildRitalinChartSvg(events) {
   const elements = data.flatMap((d, i) => {
     const cx = PAD_LEFT + i * barGroupWidth + barGroupWidth / 2;
     const parts = [];
-    parts.push(`<rect class="bar-ritalin" x="${(cx - barWidth / 2).toFixed(1)}" y="${barY(d.count).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${barH(d.count).toFixed(1)}"><title>Doses: ${d.count}</title></rect>`);
+    if (d.count > 0) {
+      parts.push(`<rect class="bar-ritalin" x="${(cx - barWidth / 2).toFixed(1)}" y="${barY(d.count).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${barH(d.count).toFixed(1)}"><title>Doses: ${d.count}</title></rect>`);
+    }
     if (i % labelStep === 0) {
       const label = Temporal.PlainDate.from(d.date).toLocaleString('en-GB', { month: 'short', day: 'numeric' });
       parts.push(`<text class="axis-label" x="${cx.toFixed(1)}" y="${(HEIGHT - 8).toFixed(1)}" text-anchor="middle">${label}</text>`);

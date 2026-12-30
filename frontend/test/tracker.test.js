@@ -49,17 +49,15 @@ test('sumForType sums counts for a given date and type', () => {
   assert.equal(sumForType(events, '2024-01-02', 'ventoline'), 0);
 });
 
-test('aggregateByDate returns only days with data', () => {
-  const today = Temporal.Now.plainDateISO().toString();
-  const events = [
-    { date: today, type: 'ventoline', count: 2, preventive: false },
-    { date: today, type: 'spray', count: 1, preventive: true }
-  ];
-  const result = aggregateByDate(events);
-  assert.equal(result.length, 1);
-  assert.equal(result[0].date, today);
-  assert.equal(result[0].preventive, 1);
-  assert.equal(result[0].rescue, 2);
+test('aggregateByDate includes unlogged days and ends today', () => {
+  const today = Temporal.Now.plainDateISO();
+  const yesterday = today.subtract({ days: 1 }).toString();
+  const events = [{ date: yesterday, type: 'spray', count: 1, preventive: true }];
+  assert.deepEqual(aggregateByDate(events, 3), [
+    { date: today.subtract({ days: 2 }).toString(), preventive: 0, rescue: 0 },
+    { date: yesterday, preventive: 1, rescue: 0 },
+    { date: today.toString(), preventive: 0, rescue: 0 }
+  ]);
 });
 
 test('aggregateByDate stacks preventive and rescue doses separately', () => {
@@ -69,39 +67,32 @@ test('aggregateByDate stacks preventive and rescue doses separately', () => {
     { date: today, type: 'spray', count: 1, preventive: false },
     { date: today, type: 'ventoline', count: 3, preventive: false }
   ];
-  const result = aggregateByDate(events);
+  const result = aggregateByDate(events, 1);
   assert.equal(result.length, 1);
   assert.equal(result[0].preventive, 2);
   assert.equal(result[0].rescue, 4);
 });
 
-test('aggregateByDate returns empty array when no events in window', () => {
-  const result = aggregateByDate([], 30);
-  assert.equal(result.length, 0);
-});
-
 test('aggregateByDate ignores events older than the window', () => {
-  const oldDate = '2000-01-01';
-  const events = [{ date: oldDate, type: 'ventoline', count: 5 }];
-  const result = aggregateByDate(events, 30);
-  assert.equal(result.length, 0);
+  const events = [{ date: '2000-01-01', type: 'ventoline', count: 5 }];
+  assert.deepEqual(aggregateByDate(events), aggregateByDate([]));
 });
 
-test('aggregateRitalinByDate returns count per day', () => {
-  const today = Temporal.Now.plainDateISO().toString();
+test('aggregateRitalinByDate sums doses and includes unlogged days', () => {
+  const today = Temporal.Now.plainDateISO();
   const events = [
-    { date: today, count: 3 },
-    { date: today, count: 2 }
+    { date: today.toString(), count: 3 },
+    { date: today.toString(), count: 2 }
   ];
-  const result = aggregateRitalinByDate(events);
-  assert.equal(result.length, 1);
-  assert.equal(result[0].count, 5);
+  assert.deepEqual(aggregateRitalinByDate(events, 2), [
+    { date: today.subtract({ days: 1 }).toString(), count: 0 },
+    { date: today.toString(), count: 5 }
+  ]);
 });
 
 test('aggregateRitalinByDate ignores old events', () => {
   const events = [{ date: '2000-01-01', count: 5 }];
-  const result = aggregateRitalinByDate(events, 30);
-  assert.equal(result.length, 0);
+  assert.deepEqual(aggregateRitalinByDate(events), aggregateRitalinByDate([]));
 });
 
 // reconcile: merging cloud events into local ones

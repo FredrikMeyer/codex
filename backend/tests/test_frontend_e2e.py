@@ -274,6 +274,53 @@ def test_edit_entry_to_zero_removes_only_that_entry(
     expect(count).to_have_value("1")
 
 
+@pytest.mark.parametrize("medicine", ["asthma", "ritalin"])
+def test_history_paginates_whole_days(page: Page, frontend_url: str, medicine: str):
+    page.set_viewport_size({"width": 375, "height": 800})
+    dates = [date(2026, 1, day).isoformat() for day in range(1, 12)]
+    newest_ten = list(reversed(dates[1:]))
+    events = [
+        {
+            "id": str(i), "date": day, "timestamp": f"{day}T12:00:00Z", "count": 1,
+            **({"type": "spray", "preventive": False} if medicine == "asthma" else {}),
+        }
+        for i, day in enumerate([*dates, dates[0]])
+    ]
+    page.goto(frontend_url)
+    page.evaluate(
+        "([key, events]) => localStorage.setItem(key, JSON.stringify(events))",
+        [f"{medicine}-usage-entries", events],
+    )
+    page.reload()
+    page.locator(f'[data-tab="{medicine}"]').click()
+    panel = page.locator(f'[data-panel="{medicine}"]')
+    nav = panel.get_by_role("navigation")
+    newer = nav.get_by_role("button", name="Newer")
+    older = nav.get_by_role("button", name="Older")
+    rows = panel.locator(".entry .date")
+    expect(rows).to_have_text(newest_ten)
+    expect(nav).to_contain_text("Page 1 of 2")
+    expect(newer).to_be_disabled()
+    assert older.evaluate("el => el.getBoundingClientRect().right <= window.innerWidth")
+
+    older.click()
+    expect(rows).to_have_text([dates[0]])
+    expect(older).to_be_disabled()
+    expect(panel.locator(".entry-subrow")).to_have_count(2)
+    panel.get_by_role("button", name="Edit", exact=True).first.click()
+    page.locator(f"#edit-{medicine}-count").fill("3")
+    page.locator(f"#edit-{medicine}-save").click()
+    expect(nav).to_contain_text("Page 2 of 2")
+    expect(panel.locator(".entry .count")).to_contain_text("4 doses")
+
+    newer.click()
+    expect(rows).to_have_text(newest_ten)
+    older.click()
+    panel.get_by_role("button", name="Delete", exact=True).click()
+    expect(nav).to_be_hidden()
+    expect(rows).to_have_text(newest_ten)
+
+
 def test_medicine_type_selector(page: Page, frontend_url: str):
     """Test that medicine type buttons work."""
     page.goto(frontend_url)
@@ -1741,6 +1788,16 @@ def log_one_ventoline_dose(page: Page) -> None:
     expect(page.locator(".entry")).to_have_count(1)
 
 
+def test_automatic_push_with_no_changes_is_silent(
+    page: Page, frontend_url: str, backend_url
+):
+    sign_in_with_backend(page, backend_url, "AUTOIDLE")
+    page.goto(frontend_url)
+    with page.expect_response("**/status"):
+        page.evaluate("window.dispatchEvent(new Event('online'))")
+    expect(page.locator("#toast")).to_be_empty()
+
+
 def test_new_entry_uploads_without_pressing_sync(
     page: Page, frontend_url: str, backend_url
 ):
@@ -1750,6 +1807,7 @@ def test_new_entry_uploads_without_pressing_sync(
     log_one_ventoline_dose(page)
 
     wait_for_cloud_asthma_event_count(page, base_url, token, 1)
+    expect(page.locator("#toast.show")).to_have_text("✓ Synced to cloud")
 
 
 def test_failed_cloud_delete_is_retried_and_not_resurrected(
@@ -1767,8 +1825,10 @@ def test_failed_cloud_delete_is_retried_and_not_resurrected(
             route.continue_()
 
     page.route("**/events", fail_deletes)
-    page.locator(".entry").first.locator("button.ghost").click()
+    with page.expect_response("**/status"):
+        page.locator(".entry").first.locator("button.ghost").click()
     expect(page.locator("#entries")).to_contain_text("No history yet")
+    expect(page.locator("#toast")).to_have_text("Entry removed")
 
     open_sync_card(page)
     page.locator("#sync-from-cloud").click()
@@ -1782,6 +1842,7 @@ def test_failed_cloud_delete_is_retried_and_not_resurrected(
     page.unroute("**/events")
     page.evaluate("window.dispatchEvent(new Event('online'))")
     wait_for_cloud_asthma_event_count(page, base_url, token, 0)
+    expect(page.locator("#toast.show")).to_have_text("✓ Synced to cloud")
 
 
 def test_reconnecting_keeps_pending_deletes(page: Page, frontend_url: str, backend_url):
@@ -1812,3 +1873,4 @@ def test_automatic_push_shows_session_expired(
     log_one_ventoline_dose(page)
 
     expect(page.locator("#sync-status-text")).to_contain_text("Session expired")
+    expect(page.locator("#toast")).to_have_text("Saved")
