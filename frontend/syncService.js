@@ -323,14 +323,21 @@ async function deleteFromCloud(spec, ids) {
 const SYNC_TASK_TIMEOUT_MS = 30000;
 const enqueueSync = createSerialQueue(SYNC_TASK_TIMEOUT_MS);
 let autoSyncWaiting = false;
+let pullRequested = false;
+
+/** @returns {boolean} whether an edit dialog is open, so a pull must not change the entries under it */
+const isEditing = () => document.querySelector('dialog[open]') !== null;
 
 /**
- * Confirm only runs that pushed changes and left no failed operations.
+ * Push queued deletes and local changes, then pull if requested.
+ * Confirm successful pushes only. Pulls alone stay silent.
  *
  * @returns {Promise<void>}
  */
-async function autoPush() {
+async function autoSync() {
   autoSyncWaiting = false;
+  const pull = pullRequested;
+  pullRequested = false;
   const token = getToken();
   if (!token || !navigator.onLine) return;
   try {
@@ -339,6 +346,7 @@ async function autoPush() {
     const synced = hasNothingToUpload(pending)
       ? deletes.confirmed > 0
       : (await uploadPending(eventKinds, pending, token)).success;
+    if (pull) await downloadAll(eventKinds, token, () => getToken() === token && !isEditing());
     if (synced && deletes.remaining === 0 && getToken() === token) {
       toast('✓ Synced to cloud');
     }
@@ -349,11 +357,18 @@ async function autoPush() {
   }
 }
 
-/** Pushes local changes to the cloud soon; calls made while a run is already waiting are absorbed. @returns {void} */
-export function requestAutoSync() {
+/**
+ * Syncs soon: pushes local changes and, with `pull`, also fetches the cloud's.
+ * Calls made while a run is already waiting join it.
+ *
+ * @param {{ pull?: boolean }} [options]
+ * @returns {void}
+ */
+export function requestAutoSync({ pull = false } = {}) {
+  if (pull) pullRequested = true;
   if (autoSyncWaiting) return;
   autoSyncWaiting = true;
-  void enqueueSync(autoPush);
+  void enqueueSync(autoSync);
 }
 
 /** @param {string[]} ids @returns {Promise<void>} */
@@ -420,9 +435,9 @@ export function initSyncService({ getEntries, setEntries, getRitalinEntries, set
 
   updateSyncStatus();
   void checkLoginOnStartup();
-  requestAutoSync();
-  window.addEventListener('online', requestAutoSync);
+  requestAutoSync({ pull: true });
+  window.addEventListener('online', () => requestAutoSync({ pull: true }));
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') requestAutoSync();
+    if (document.visibilityState === 'visible') requestAutoSync({ pull: true });
   });
 }
