@@ -47,6 +47,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .backup import DEFAULT_KEEP, backup_problems
 from .backup_scheduler import BackupScheduler
+from .push import install_push
 from .repository import CodeRepository, LogRepository
 from .sqlite_storage import PasskeyCredential, SqliteStorage
 
@@ -270,6 +271,8 @@ def create_app(db_file: str | Path | None = None) -> Flask:
             return decorated_function
 
         return decorator
+
+    install_push(app, sqlite, require_auth(), limiter)
 
     @app.get("/passkeys")
     @require_auth()
