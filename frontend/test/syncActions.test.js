@@ -81,9 +81,10 @@ test('hasNothingToUpload is false when any kind has unsynced events', () => {
 
 test('uploadPending uploads only unsynced events and marks them synced', async () => {
   const { kind, state } = fakeKind({ local: [ev('a'), ev('b')], syncedIds: ['a'], uploadResult: { successCount: 1, errorCount: 0 } });
-  const message = await uploadPending([kind], pendingUploads([kind]), 'token');
+  const { message, success } = await uploadPending([kind], pendingUploads([kind]), 'token');
   assert.deepEqual(state.uploaded?.map((e) => e.id), ['b']);
   assert.deepEqual([...state.syncedIds].sort(), ['a', 'b']);
+  assert.equal(success, true);
   assert.equal(message, '✓ Synced 1 asthma event to cloud');
 });
 
@@ -91,19 +92,25 @@ test('uploadPending skips the request for a kind with nothing pending', async ()
   const idle = fakeKind({ local: [ev('a')], syncedIds: ['a'] });
   const busy = fakeKind({ name: 'work', local: [ev('b')], uploadResult: { successCount: 1, errorCount: 0 } });
   const kinds = [idle.kind, busy.kind];
-  const message = await uploadPending(kinds, pendingUploads(kinds), 'token');
+  const { message, success } = await uploadPending(kinds, pendingUploads(kinds), 'token');
   assert.equal(idle.state.uploaded, null);
+  assert.equal(success, true);
   assert.equal(message, '✓ Synced 1 work event to cloud');
 });
 
 test('uploadPending reports partial failure with counts', async () => {
-  const { kind } = fakeKind({ local: [ev('a')], uploadResult: { successCount: 2, errorCount: 1 } });
-  assert.equal(await uploadPending([kind], pendingUploads([kind]), 'token'), '⚠ Synced 2 events, 1 failed');
+  const { kind, state } = fakeKind({ local: [ev('a'), ev('b'), ev('c')], uploadResult: { successCount: 2, errorCount: 1 } });
+  assert.deepEqual(await uploadPending([kind], pendingUploads([kind]), 'token'), {
+    success: false, message: '⚠ Synced 2 events, 1 failed'
+  });
+  assert.equal(state.syncedIds.size, 0);
 });
 
 test('uploadPending reports total failure', async () => {
   const { kind } = fakeKind({ local: [ev('a')], uploadResult: { successCount: 0, errorCount: 1 } });
-  assert.equal(await uploadPending([kind], pendingUploads([kind]), 'token'), '✗ Sync failed. Check your connection.');
+  assert.deepEqual(await uploadPending([kind], pendingUploads([kind]), 'token'), {
+    success: false, message: '✗ Sync failed. Check your connection.'
+  });
 });
 
 test('downloadAll adds cloud events, saves them and notifies the view', async () => {
@@ -167,22 +174,22 @@ test('queueDelete adds ids to the persisted set without duplicates', () => {
 
 test('flushDeletes sends all queued ids in one request and empties the queue', async () => {
   const { kind, state } = fakeKind({ pendingDeletes: ['a', 'b'] });
-  const remaining = await kind.flushDeletes('token');
+  const result = await kind.flushDeletes('token');
   assert.deepEqual(state.deleteCalls, [['a', 'b']]);
-  assert.equal(remaining, 0);
+  assert.deepEqual(result, { confirmed: 2, remaining: 0 });
   assert.equal(state.pendingDeletes.size, 0);
 });
 
 test('flushDeletes keeps queued ids and resolves to the remaining count when the cloud delete fails', async () => {
   const { kind, state } = fakeKind({ pendingDeletes: ['a', 'b'], deleteFails: true });
-  const remaining = await kind.flushDeletes('token');
-  assert.equal(remaining, 2);
+  const result = await kind.flushDeletes('token');
+  assert.deepEqual(result, { confirmed: 0, remaining: 2 });
   assert.deepEqual([...state.pendingDeletes].sort(), ['a', 'b']);
 });
 
 test('flushDeletes makes no request when nothing is queued', async () => {
   const { kind, state } = fakeKind();
-  assert.equal(await kind.flushDeletes('token'), 0);
+  assert.deepEqual(await kind.flushDeletes('token'), { confirmed: 0, remaining: 0 });
   assert.deepEqual(state.deleteCalls, []);
 });
 
@@ -193,8 +200,8 @@ test('download does not re-add a cloud event whose delete is still queued', asyn
   assert.deepEqual(state.entries.map((e) => e.id), ['b']);
 });
 
-test('flushAllDeletes sums remaining ids across kinds', async () => {
+test('flushAllDeletes sums confirmed and remaining ids across kinds', async () => {
   const failing = fakeKind({ pendingDeletes: ['a', 'b'], deleteFails: true });
   const working = fakeKind({ name: 'work', pendingDeletes: ['c'] });
-  assert.equal(await flushAllDeletes([failing.kind, working.kind], 'token'), 2);
+  assert.deepEqual(await flushAllDeletes([failing.kind, working.kind], 'token'), { confirmed: 1, remaining: 2 });
 });
