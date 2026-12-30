@@ -270,7 +270,8 @@ async function runSyncToCloud() {
     syncToCloudBtn.disabled = true;
     syncToCloudBtn.textContent = 'Syncing...';
 
-    toast(await uploadPending(eventKinds, pending, token));
+    const { message } = await uploadPending(eventKinds, pending, token);
+    toast(message);
   } catch (error) {
     toast('Sync failed. Check your connection.');
     console.error('Sync error:', error);
@@ -328,9 +329,8 @@ let pullRequested = false;
 const isEditing = () => document.querySelector('dialog[open]') !== null;
 
 /**
- * Flushes queued cloud deletes, uploads unsynced events and, when a pull was requested,
- * downloads the cloud's changes. Silent: the status card and the manual buttons report;
- * background runs never toast.
+ * Push queued deletes and local changes, then pull if requested.
+ * Confirm successful pushes only. Pulls alone stay silent.
  *
  * @returns {Promise<void>}
  */
@@ -341,10 +341,15 @@ async function autoSync() {
   const token = getToken();
   if (!token || !navigator.onLine) return;
   try {
-    await flushAllDeletes(eventKinds, token);
+    const deletes = await flushAllDeletes(eventKinds, token);
     const pending = pendingUploads(eventKinds);
-    if (!hasNothingToUpload(pending)) await uploadPending(eventKinds, pending, token);
-    if (pull) await downloadAll(eventKinds, token, () => !isEditing());
+    const synced = hasNothingToUpload(pending)
+      ? deletes.confirmed > 0
+      : (await uploadPending(eventKinds, pending, token)).success;
+    if (pull) await downloadAll(eventKinds, token, () => getToken() === token && !isEditing());
+    if (synced && deletes.remaining === 0 && getToken() === token) {
+      toast('✓ Synced to cloud');
+    }
     void refreshBackendStatus();
   } catch (error) {
     console.error('Automatic sync failed:', error);

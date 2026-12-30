@@ -53,9 +53,7 @@ export function aggregateByDate(events, days = 30) {
     const dayEvents = getEventsForDate(events, date);
     const preventive = dayEvents.filter((e) => e.preventive).reduce((sum, e) => sum + e.count, 0);
     const rescue = dayEvents.filter((e) => !e.preventive).reduce((sum, e) => sum + e.count, 0);
-    if (preventive > 0 || rescue > 0) {
-      result.push({ date, preventive, rescue });
-    }
+    result.push({ date, preventive, rescue });
   }
   return result;
 }
@@ -72,7 +70,7 @@ export function aggregateRitalinByDate(events, days = 30) {
     const count = events
       .filter((e) => e.date === date)
       .reduce((sum, e) => sum + e.count, 0);
-    if (count > 0) result.push({ date, count });
+    result.push({ date, count });
   }
   return result;
 }
