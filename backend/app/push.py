@@ -8,9 +8,13 @@ import re
 import sqlite3
 from base64 import urlsafe_b64decode
 from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
+import click
 import requests
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
@@ -21,6 +25,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from pywebpush import WebPushException, webpush
 from webauthn.helpers import bytes_to_base64url
 
+from .backup import backup_problems
+from .reminders import WINDOW, Preferences, checks, message, next_check
 from .sqlite_storage import SqliteStorage
 
 logger = logging.getLogger(__name__)
@@ -55,6 +61,7 @@ class Subscription(BaseModel):
 class Registration(BaseModel):
     model_config = ConfigDict(extra="forbid")
     subscription: Subscription
+    preferences: Preferences = Field(default_factory=Preferences)
 
 
 class PushSession(requests.Session):
@@ -123,6 +130,19 @@ def install_push(
 ) -> None:
     sender = configured_sender()
 
+    @app.cli.command("send-reminders")
+    def send_reminders() -> None:
+        """Run one scheduled check. Invoke from a single host timer."""
+        if not sender:
+            raise click.ClickException("Configure VAPID before scheduling reminders")
+        directory = os.getenv("BACKUP_DIR")
+        sent, failed = run_checks(
+            store, sender, datetime.now(UTC), Path(directory) if directory else None
+        )
+        click.echo(f"Reminders accepted: {sent}, failed: {failed}")
+        if failed:
+            raise click.ClickException("Some reminder attempts failed")
+
     def session_hash() -> str:
         return hashlib.sha256(
             request.headers["Authorization"].split()[1].encode()
@@ -156,7 +176,12 @@ def install_push(
         row = store.get_push(device, digest)
         if not row:
             return jsonify(enabled=False)
-        return jsonify(enabled=True)
+        settings = Registration.model_validate_json(row["registration"]).preferences
+        return jsonify(
+            enabled=True,
+            preferences=settings.model_dump(),
+            nextCheck=next_check(settings, datetime.now(UTC)),
+        )
 
     @app.post("/push/devices/<uuid:device_id>/test")
     @limiter.limit("5 per minute")
@@ -171,3 +196,32 @@ def install_push(
         if status != 200:
             return jsonify(error="Test could not be delivered"), status
         return jsonify(sent=True)
+
+
+def run_checks(
+    store: SqliteStorage, sender: Sender, now: datetime, directory: Path | None = None
+) -> tuple[int, int]:
+    """Prefer missing an ambiguous send to duplicating a reminder after a restart."""
+    sent = failed = 0
+    unhealthy = bool(backup_problems(directory, now.astimezone(UTC).date()))
+    if not unhealthy:
+        store.clear_backup_alerts()
+    for row in store.active_push_devices():
+        settings = Registration.model_validate_json(row["registration"]).preferences
+        day = now.astimezone(ZoneInfo(settings.zone)).date()
+        for kind, at in checks(settings, day):
+            if not at <= now < at + WINDOW or (kind == "backup" and not unhealthy):
+                continue
+            payload = message(store, row["code"], day, kind)
+            if payload is None:
+                continue
+            category = "work" if kind in ("day", "week", "month") else kind
+            # One warning per outage. The next healthy run clears the claim.
+            claim = "outage" if kind == "backup" else day.isoformat()
+            if store.claim_reminder(row, category, claim):
+                ttl = max(1, int((at + WINDOW - now).total_seconds()))
+                if sender.send(store, row, payload, ttl=ttl) == 200:
+                    sent += 1
+                else:
+                    failed += 1
+    return sent, failed

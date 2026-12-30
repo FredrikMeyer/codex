@@ -181,3 +181,28 @@ one encrypted test. Use a separate random UUID per installation. Devices
 belong to the signed-in session and are removed on revocation. Sign in again
 with a passkey if the current token predates hashed sessions. Protect database
 snapshots like the live database, since both contain push subscriptions.
+
+### Scheduling reminders
+
+After configuring VAPID, install one timer on the Docker host. For example,
+add this line to the crontab of the user that runs the deployment.
+
+```cron
+*/5 * * * * docker exec asthma-backend flask --app app.main send-reminders
+```
+
+The same command runs one check immediately. It can send real reminders to
+opted-in devices. Remove the timer to stop scheduled sends without affecting
+logging, backups or sync. The command reports provider acceptances and failures,
+not delivery receipts. A five-minute interval leaves room for brief downtime
+inside the 15-minute delivery window. SQLite claims each reminder before the
+request, so a timeout or crash may skip an alert but repeating the command
+will not send it again that day.
+
+Preferences use an IANA time zone and local 24-hour times. A pause ends on
+the selected date. The first occurrence of a repeated clock time wins and
+a skipped time rolls forward by the daylight-saving gap. All schedules are
+off by default. Work checks skip Norwegian holidays and days off. A month-end
+review takes precedence over the daily or Friday check. Log reminders use
+only synced records and can arrive after an offline edit. A backup warning
+is sent once per outage until the next healthy check.

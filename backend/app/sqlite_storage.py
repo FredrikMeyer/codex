@@ -157,6 +157,18 @@ class SqliteStorage:
                     registration TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS reminder_claims (
+                    device_id TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    last_day TEXT NOT NULL,
+                    PRIMARY KEY(device_id, category)
+                );
+
+                CREATE TRIGGER IF NOT EXISTS remove_reminder_claims
+                AFTER DELETE ON push_devices BEGIN
+                    DELETE FROM reminder_claims WHERE device_id = OLD.device_id;
+                END;
+
                 CREATE TRIGGER IF NOT EXISTS remove_revoked_push
                 AFTER DELETE ON auth_tokens BEGIN
                     DELETE FROM push_devices WHERE token_hash = OLD.token_hash;
@@ -277,6 +289,28 @@ class SqliteStorage:
                    AND (? IS NULL OR registration = ?)""",
                 (device, digest, registration, registration),
             )
+
+    def active_push_devices(self) -> list[sqlite3.Row]:
+        with self._lock:
+            return self._conn.execute(
+                "SELECT d.*, a.code FROM push_devices d JOIN auth_tokens a USING(token_hash)"
+            ).fetchall()
+
+    def claim_reminder(self, row: sqlite3.Row, category: str, day: str) -> bool:
+        """Atomically claim one attempt, only if the device settings are still current."""
+        with self._lock, self._conn:
+            return self._conn.execute(
+                """INSERT INTO reminder_claims(device_id, category, last_day)
+                   SELECT device_id, ?, ? FROM push_devices JOIN auth_tokens USING(token_hash)
+                   WHERE device_id = ? AND token_hash = ? AND registration = ?
+                   ON CONFLICT(device_id, category) DO UPDATE SET last_day = excluded.last_day
+                   WHERE reminder_claims.last_day < excluded.last_day""",
+                (category, day, row["device_id"], row["token_hash"], row["registration"]),
+            ).rowcount == 1
+
+    def clear_backup_alerts(self) -> None:
+        with self._lock, self._conn:
+            self._conn.execute("DELETE FROM reminder_claims WHERE category = 'backup'")
 
     def get_codes(self) -> list[CodeEntry]:
         """Return all code entries."""
