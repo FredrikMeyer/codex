@@ -101,10 +101,10 @@ class BackendServer(threading.Thread):
             self.server.shutdown()
 
 
-
 def open_sync_card(page: Page) -> None:
     """Expand the collapsed-by-default Cloud Sync card."""
     page.locator("#sync-card > summary").click()
+
 
 def seed_signed_in_account(db_file: Path, code: str) -> str:
     """Create an account directly in the backend's database and return a valid token for it."""
@@ -211,12 +211,25 @@ def test_frontend_loads(page: Page, frontend_url: str):
     ("medicine", "date_id", "increment_id", "save_id", "entries_id", "counter_id"),
     [
         ("asthma", "usage-date", "increment", "save", "entries", "count"),
-        ("ritalin", "ritalin-date", "ritalin-increment", "ritalin-save", "ritalin-entries", "ritalin-count"),
+        (
+            "ritalin",
+            "ritalin-date",
+            "ritalin-increment",
+            "ritalin-save",
+            "ritalin-entries",
+            "ritalin-count",
+        ),
     ],
 )
 def test_edit_entry_to_zero_removes_only_that_entry(
-    page: Page, frontend_url: str, medicine: str, date_id: str, increment_id: str,
-    save_id: str, entries_id: str, counter_id: str,
+    page: Page,
+    frontend_url: str,
+    medicine: str,
+    date_id: str,
+    increment_id: str,
+    save_id: str,
+    entries_id: str,
+    counter_id: str,
 ):
     yesterday = (date.today() - timedelta(days=1)).isoformat()
     page.goto(frontend_url)
@@ -237,7 +250,9 @@ def test_edit_entry_to_zero_removes_only_that_entry(
     counter = page.locator(f"#{counter_id}")
     expect(counter).to_have_text("3")
 
-    edits = page.locator(f"#{entries_id}").get_by_role("button", name="Edit", exact=True)
+    edits = page.locator(f"#{entries_id}").get_by_role(
+        "button", name="Edit", exact=True
+    )
     expect(edits).to_have_count(2)
     count = page.locator(f"#edit-{medicine}-count")
     for edit in edits.all():
@@ -546,11 +561,18 @@ def test_sync_setup_ui_elements_present(page: Page, frontend_url: str):
     expect(page.locator("#sync-configured")).not_to_be_visible()
 
 
-@pytest.mark.parametrize(("status", "expected"), [
-    (200, "Connected"), (401, "Session expired"), (503, "Connection unavailable"),
-    (0, "Connection unavailable"),
-])
-def test_startup_checks_saved_token(page: Page, frontend_url: str, status: int, expected: str):
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        (200, "Connected"),
+        (401, "Session expired"),
+        (503, "Connection unavailable"),
+        (0, "Connection unavailable"),
+    ],
+)
+def test_startup_checks_saved_token(
+    page: Page, frontend_url: str, status: int, expected: str
+):
     def respond(route):
         if status == 0:
             route.abort()
@@ -558,7 +580,10 @@ def test_startup_checks_saved_token(page: Page, frontend_url: str, status: int, 
         route.fulfill(
             status=200 if route.request.method == "OPTIONS" else status,
             json={"code": "ABC123"},
-            headers={"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization"},
+            headers={
+                "Access-Control-Allow-Origin": "*",
+                "Access-Control-Allow-Headers": "authorization",
+            },
         )
 
     page.route("**/code", respond)
@@ -567,17 +592,23 @@ def test_startup_checks_saved_token(page: Page, frontend_url: str, status: int, 
     page.evaluate("localStorage.setItem('asthma-auth-token', 'saved-token')")
     page.reload()
     open_sync_card(page)
-    expect(page.locator("#sync-status-text")).to_have_text(expected if status != 401 else "Session expired — reconnect")
+    expect(page.locator("#sync-status-text")).to_have_text(
+        expected if status != 401 else "Session expired — reconnect"
+    )
     assert page.evaluate("localStorage.getItem('asthma-auth-token')") == "saved-token"
     if status == 401:
         expect(page.locator("#sync-setup")).to_be_visible()
 
 
-def test_passkey_register_and_sign_in_in_browser(page: Page, frontend_url: str, tmp_path: Path):
+def test_passkey_register_and_sign_in_in_browser(
+    page: Page, frontend_url: str, tmp_path: Path
+):
     from werkzeug.serving import make_server
 
     app = create_app(tmp_path / "data.db")
-    app.config.update(TESTING=True, WEBAUTHN_RP_ID="localhost", WEBAUTHN_ORIGIN=frontend_url)
+    app.config.update(
+        TESTING=True, WEBAUTHN_RP_ID="localhost", WEBAUTHN_ORIGIN=frontend_url
+    )
     with app.test_client() as client:
         code = client.post("/generate-code").get_json()["code"]
         token = client.post("/generate-token", json={"code": code}).get_json()["token"]
@@ -587,14 +618,24 @@ def test_passkey_register_and_sign_in_in_browser(page: Page, frontend_url: str, 
     try:
         cdp = page.context.new_cdp_session(page)
         cdp.send("WebAuthn.enable")
-        cdp.send("WebAuthn.addVirtualAuthenticator", {"options": {
-            "protocol": "ctap2", "transport": "internal", "hasResidentKey": True,
-            "hasUserVerification": True, "isUserVerified": True,
-        }})
+        cdp.send(
+            "WebAuthn.addVirtualAuthenticator",
+            {
+                "options": {
+                    "protocol": "ctap2",
+                    "transport": "internal",
+                    "hasResidentKey": True,
+                    "hasUserVerification": True,
+                    "isUserVerified": True,
+                }
+            },
+        )
         page.add_init_script(f"window.backendUrl = 'http://localhost:{server.port}'")
         page.goto(frontend_url)
         open_sync_card(page)
-        page.evaluate("token => localStorage.setItem('asthma-auth-token', token)", token)
+        page.evaluate(
+            "token => localStorage.setItem('asthma-auth-token', token)", token
+        )
         page.reload()
         open_sync_card(page)
         expect(page.locator("#sync-status-text")).to_have_text("Connected")
@@ -631,7 +672,12 @@ def test_passkey_register_and_sign_in_in_browser(page: Page, frontend_url: str, 
         assert new_token and new_token != token
         with app.test_client() as client:
             for value in (token, new_token):
-                assert client.get("/code", headers={"Authorization": f"Bearer {value}"}).get_json()["code"] == code
+                assert (
+                    client.get(
+                        "/code", headers={"Authorization": f"Bearer {value}"}
+                    ).get_json()["code"]
+                    == code
+                )
         page.locator("#sessions-details summary").click()
         current = page.locator("#sessions-list li").filter(has_text="this session")
         expect(current).to_have_count(1)
@@ -653,11 +699,23 @@ def test_passkey_register_and_sign_in_in_browser(page: Page, frontend_url: str, 
 
 
 def test_cancelled_passkey_sign_in_keeps_local_data(page: Page, frontend_url: str):
-    page.add_init_script("""navigator.credentials.get = () => Promise.reject(new DOMException('Cancelled', 'NotAllowedError'))""")
-    page.route("**/passkeys/login/options", lambda route: route.fulfill(
-        status=200, json={"challenge_id": "id", "options": {"challenge": "AQID", "rpId": "localhost"}},
-        headers={"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "content-type"},
-    ))
+    page.add_init_script(
+        """navigator.credentials.get = () => Promise.reject(new DOMException('Cancelled', 'NotAllowedError'))"""
+    )
+    page.route(
+        "**/passkeys/login/options",
+        lambda route: route.fulfill(
+            status=200,
+            json={
+                "challenge_id": "id",
+                "options": {"challenge": "AQID", "rpId": "localhost"},
+            },
+            headers={
+                "Access-Control-Allow-Origin": "*",
+                "Access-Control-Allow-Headers": "content-type",
+            },
+        ),
+    )
     page.goto(frontend_url)
     open_sync_card(page)
     page.evaluate("localStorage.setItem('asthma-usage-entries', '[]')")
@@ -669,11 +727,17 @@ def test_cancelled_passkey_sign_in_keeps_local_data(page: Page, frontend_url: st
 
 def test_sync_token_storage_in_localstorage(page: Page, frontend_url: str):
     """Test that token storage and retrieval works via localStorage."""
-    page.route("**/code", lambda route: route.fulfill(
-        status=200, json={"code": "ABC123"}, headers={
-            "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization"
-        }
-    ))
+    page.route(
+        "**/code",
+        lambda route: route.fulfill(
+            status=200,
+            json={"code": "ABC123"},
+            headers={
+                "Access-Control-Allow-Origin": "*",
+                "Access-Control-Allow-Headers": "authorization",
+            },
+        ),
+    )
     page.goto(frontend_url)
     open_sync_card(page)
 
@@ -683,7 +747,9 @@ def test_sync_token_storage_in_localstorage(page: Page, frontend_url: str):
     open_sync_card(page)
 
     # Verify no token initially
-    has_token = page.evaluate("() => localStorage.getItem('asthma-auth-token') !== null")
+    has_token = page.evaluate(
+        "() => localStorage.getItem('asthma-auth-token') !== null"
+    )
     assert has_token is False
 
     # Verify UI shows "Not configured"
@@ -720,7 +786,9 @@ def test_sync_token_storage_in_localstorage(page: Page, frontend_url: str):
     page.wait_for_timeout(500)
 
     # Verify token is cleared
-    has_token_after = page.evaluate("() => localStorage.getItem('asthma-auth-token') !== null")
+    has_token_after = page.evaluate(
+        "() => localStorage.getItem('asthma-auth-token') !== null"
+    )
     assert has_token_after is False
 
     # Verify UI shows "Not configured" again
@@ -939,7 +1007,9 @@ def test_sync_to_cloud_functionality(page: Page, frontend_url: str, backend_url)
     page.wait_for_timeout(500)
 
     # Change date and save entry 2
-    page.evaluate("document.getElementById('usage-date').valueAsDate = new Date('2026-02-09')")
+    page.evaluate(
+        "document.getElementById('usage-date').valueAsDate = new Date('2026-02-09')"
+    )
     page.locator("#increment").click()
     save_btn.click()
     page.wait_for_timeout(500)
@@ -998,7 +1068,9 @@ def test_sync_from_cloud_downloads_entries(page: Page, frontend_url: str, backen
     expect(sync_to_cloud_btn).to_be_visible()
 
     # Upload entry to cloud first (simulate data from another device)
-    page.evaluate("document.getElementById('usage-date').valueAsDate = new Date('2026-02-14')")
+    page.evaluate(
+        "document.getElementById('usage-date').valueAsDate = new Date('2026-02-14')"
+    )
     increment_btn = page.locator("#increment")
     increment_btn.click()
     increment_btn.click()
@@ -1061,7 +1133,9 @@ def test_clear_local_data_removes_entries(page: Page, frontend_url: str, backend
     save_btn.click()
     page.wait_for_timeout(300)
 
-    page.evaluate("document.getElementById('usage-date').valueAsDate = new Date('2026-02-10')")
+    page.evaluate(
+        "document.getElementById('usage-date').valueAsDate = new Date('2026-02-10')"
+    )
     increment_btn.click()
     save_btn.click()
     page.wait_for_timeout(300)
@@ -1091,12 +1165,12 @@ def test_clear_local_data_removes_entries(page: Page, frontend_url: str, backend
 
 # --- Work hours sync ---
 
-_WORK_EVENT_JS = (
-    "[{id: 'w1', date: '2026-02-10', timestamp: '2026-02-10T17:00:00.000Z', kind: 'worked', hours: 7.5}]"
-)
+_WORK_EVENT_JS = "[{id: 'w1', date: '2026-02-10', timestamp: '2026-02-10T17:00:00.000Z', kind: 'worked', hours: 7.5}]"
 
 
-def _connect_with_injected_token(page: Page, frontend_url: str, backend_url, code: str) -> str:
+def _connect_with_injected_token(
+    page: Page, frontend_url: str, backend_url, code: str
+) -> str:
     """Point the page at the test backend with a pre-issued token, avoiding the rate-limited endpoint."""
     backend_base_url, db_file = backend_url
     page.add_init_script(f"window.backendUrl = '{backend_base_url}';")
@@ -1113,7 +1187,9 @@ def test_work_events_sync_to_cloud_and_back(page: Page, frontend_url: str, backe
     """A locally logged work day uploads to the cloud and downloads onto a fresh device."""
     _, db_file = backend_url
     _connect_with_injected_token(page, frontend_url, backend_url, "WORKSYNC")
-    page.evaluate(f"localStorage.setItem('work-entries', JSON.stringify({_WORK_EVENT_JS}))")
+    page.evaluate(
+        f"localStorage.setItem('work-entries', JSON.stringify({_WORK_EVENT_JS}))"
+    )
     page.reload()
     open_sync_card(page)
 
@@ -1121,7 +1197,9 @@ def test_work_events_sync_to_cloud_and_back(page: Page, frontend_url: str, backe
     expect(page.locator("#toast")).to_contain_text(UPLOAD_DONE, timeout=5000)
 
     uploaded = stored_work_events(db_file, "WORKSYNC")
-    assert [(e["id"], e["kind"], e["hours"]) for e in uploaded] == [("w1", "worked", 7.5)]
+    assert [(e["id"], e["kind"], e["hours"]) for e in uploaded] == [
+        ("w1", "worked", 7.5)
+    ]
 
     page.evaluate("localStorage.removeItem('work-entries')")
     page.evaluate("localStorage.removeItem('work-synced-ids')")
@@ -1131,13 +1209,19 @@ def test_work_events_sync_to_cloud_and_back(page: Page, frontend_url: str, backe
     expect(page.locator("#toast")).to_contain_text("Synced", timeout=5000)
 
     restored = page.evaluate("JSON.parse(localStorage.getItem('work-entries'))")
-    assert [(e["id"], e["kind"], e["hours"]) for e in restored] == [("w1", "worked", 7.5)]
+    assert [(e["id"], e["kind"], e["hours"]) for e in restored] == [
+        ("w1", "worked", 7.5)
+    ]
 
 
-def test_clear_local_data_removes_work_entries(page: Page, frontend_url: str, backend_url):
+def test_clear_local_data_removes_work_entries(
+    page: Page, frontend_url: str, backend_url
+):
     """Clear local data wipes work entries too."""
     _connect_with_injected_token(page, frontend_url, backend_url, "WORKCLR")
-    page.evaluate(f"localStorage.setItem('work-entries', JSON.stringify({_WORK_EVENT_JS}))")
+    page.evaluate(
+        f"localStorage.setItem('work-entries', JSON.stringify({_WORK_EVENT_JS}))"
+    )
     page.reload()
     open_sync_card(page)
 
@@ -1149,6 +1233,7 @@ def test_clear_local_data_removes_work_entries(page: Page, frontend_url: str, ba
 
 
 # --- Work hours tab ---
+
 
 def _previous_month_dates() -> tuple[str, str, str]:
     """A mid-month Wednesday (no holidays), a Saturday, and the label of the previous month."""
@@ -1167,7 +1252,11 @@ def _previous_month_dates() -> tuple[str, str, str]:
         for d in range(8, 15)
         if first_of_previous.replace(day=d).weekday() == 5
     )
-    return wednesday.isoformat(), saturday.isoformat(), last_of_previous.strftime("%B %Y")
+    return (
+        wednesday.isoformat(),
+        saturday.isoformat(),
+        last_of_previous.strftime("%B %Y"),
+    )
 
 
 def _open_work_tab_on_previous_month(page: Page, frontend_url: str) -> None:
@@ -1194,7 +1283,9 @@ def test_work_tab_logs_hours_and_survives_reload(page: Page, frontend_url: str):
     expect(page.locator(f".work-day[data-date='{wednesday}']")).to_contain_text("7.5 h")
 
 
-def test_work_tab_vacation_replaces_hours_and_clear_empties_the_day(page: Page, frontend_url: str):
+def test_work_tab_vacation_replaces_hours_and_clear_empties_the_day(
+    page: Page, frontend_url: str
+):
     wednesday, _, _ = _previous_month_dates()
     page.goto(frontend_url)
     page.evaluate("localStorage.clear()")
@@ -1231,7 +1322,9 @@ def test_work_tab_rejects_invalid_hours(page: Page, frontend_url: str):
     expect(page.locator("#work-dialog")).to_be_visible()
 
 
-def test_work_tab_cannot_mark_a_weekend_as_vacation_but_can_log_hours(page: Page, frontend_url: str):
+def test_work_tab_cannot_mark_a_weekend_as_vacation_but_can_log_hours(
+    page: Page, frontend_url: str
+):
     _, saturday, _ = _previous_month_dates()
     page.goto(frontend_url)
     page.evaluate("localStorage.clear()")
@@ -1264,7 +1357,9 @@ def test_work_tab_saves_hours_when_enter_is_pressed(page: Page, frontend_url: st
     expect(page.locator("#work-dialog")).not_to_be_visible()
 
 
-def test_work_tab_enter_with_invalid_hours_keeps_the_dialog_open(page: Page, frontend_url: str):
+def test_work_tab_enter_with_invalid_hours_keeps_the_dialog_open(
+    page: Page, frontend_url: str
+):
     wednesday, _, _ = _previous_month_dates()
     page.goto(frontend_url)
     page.evaluate("localStorage.clear()")
@@ -1278,7 +1373,9 @@ def test_work_tab_enter_with_invalid_hours_keeps_the_dialog_open(page: Page, fro
     assert page.evaluate("localStorage.getItem('work-entries')") is None
 
 
-def test_work_edit_of_a_past_day_is_timestamped_with_the_edit_time(page: Page, frontend_url: str):
+def test_work_edit_of_a_past_day_is_timestamped_with_the_edit_time(
+    page: Page, frontend_url: str
+):
     """The event timestamp is when the edit happened, so a later correction outranks an earlier entry."""
     from datetime import UTC, datetime
 
@@ -1298,7 +1395,9 @@ def test_work_edit_of_a_past_day_is_timestamped_with_the_edit_time(page: Page, f
     assert stored[0]["timestamp"] != f"{wednesday}T12:00:00.000Z"
 
 
-def test_marking_work_day_off_deletes_the_old_event_in_the_cloud(page: Page, frontend_url: str, backend_url):
+def test_marking_work_day_off_deletes_the_old_event_in_the_cloud(
+    page: Page, frontend_url: str, backend_url
+):
     """Replacing a synced day removes its previous event from the backend."""
     wednesday, _, _ = _previous_month_dates()
     _, db_file = backend_url
@@ -1320,10 +1419,13 @@ def test_marking_work_day_off_deletes_the_old_event_in_the_cloud(page: Page, fro
     expect(page.locator("#toast")).to_contain_text(UPLOAD_DONE, timeout=5000)
 
     stored = stored_work_events(db_file, "WORKDEL")
-    assert [(e["date"], e["kind"], e["hours"]) for e in stored] == [(wednesday, "vacation", 0)]
+    assert [(e["date"], e["kind"], e["hours"]) for e in stored] == [
+        (wednesday, "vacation", 0)
+    ]
 
 
 # --- Migration tests ---
+
 
 def test_v2_migration_converts_old_date_keyed_format(page: Page, frontend_url: str):
     """Old date-keyed object is converted to event array and displayed correctly."""
@@ -1386,6 +1488,7 @@ def test_v2_migration_stores_data_as_array(page: Page, frontend_url: str):
 
     raw = page.evaluate("localStorage.getItem('asthma-usage-entries')")
     import json
+
     parsed = json.loads(raw)
     assert isinstance(parsed, list)
     assert len(parsed) == 1
@@ -1435,7 +1538,9 @@ def test_ritalin_counter_resets_to_zero_after_save(page: Page, frontend_url: str
     expect(entry).to_contain_text("3 doses")
 
 
-def test_existing_event_array_is_not_modified_by_migration(page: Page, frontend_url: str):
+def test_existing_event_array_is_not_modified_by_migration(
+    page: Page, frontend_url: str
+):
     """Data already in event-array format passes through migration unchanged."""
     page.goto(frontend_url)
     page.evaluate("localStorage.clear()")
@@ -1444,10 +1549,19 @@ def test_existing_event_array_is_not_modified_by_migration(page: Page, frontend_
     page.evaluate("localStorage.setItem('asthma-migrated-v2', 'true')")
 
     import json
-    existing_events = json.dumps([
-        {"id": "test-id-1", "date": "2026-01-30", "timestamp": "2026-01-30T10:00:00.000Z",
-         "type": "ventoline", "count": 2, "preventive": False}
-    ])
+
+    existing_events = json.dumps(
+        [
+            {
+                "id": "test-id-1",
+                "date": "2026-01-30",
+                "timestamp": "2026-01-30T10:00:00.000Z",
+                "type": "ventoline",
+                "count": 2,
+                "preventive": False,
+            }
+        ]
+    )
     page.evaluate(f"localStorage.setItem('asthma-usage-entries', '{existing_events}')")
     page.reload()
 
@@ -1457,10 +1571,15 @@ def test_existing_event_array_is_not_modified_by_migration(page: Page, frontend_
     expect(entries.first).to_contain_text("2 doses")
 
 
-CORS_HEADERS = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization"}
+CORS_HEADERS = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Headers": "authorization",
+}
 
 
-def _stub_backend_status(page: Page, status: int, body: dict | None = None) -> list[str]:
+def _stub_backend_status(
+    page: Page, status: int, body: dict | None = None
+) -> list[str]:
     """Stub /code and /status; return the Authorization headers seen on /status."""
     status_auth_headers: list[str] = []
 
@@ -1500,35 +1619,51 @@ def test_backend_warning_shows_problem_when_signed_in(page: Page, frontend_url: 
 
     summary = page.locator("#backend-warning-summary")
     expect(summary).to_be_visible()
-    expect(summary).to_have_attribute("aria-label", "Server problem: No database backups found")
+    expect(summary).to_have_attribute(
+        "aria-label", "Server problem: No database backups found"
+    )
     summary.click()
-    expect(page.locator("#backend-warning-list")).to_contain_text("No database backups found")
+    expect(page.locator("#backend-warning-list")).to_contain_text(
+        "No database backups found"
+    )
     assert seen[0] == "Bearer saved-token"
 
 
 def test_backend_warning_lists_every_problem(page: Page, frontend_url: str):
-    _stub_backend_status(page, 200, {
-        "ok": False,
-        "problems": [
-            {"code": "backup_stale", "message": "No database backup since 2026-12-05"},
-            {"code": "other", "message": "Something else"},
-        ],
-    })
+    _stub_backend_status(
+        page,
+        200,
+        {
+            "ok": False,
+            "problems": [
+                {
+                    "code": "backup_stale",
+                    "message": "No database backup since 2026-12-05",
+                },
+                {"code": "other", "message": "Something else"},
+            ],
+        },
+    )
     _load_signed_in(page, frontend_url)
 
-    expect(page.locator("#backend-warning-summary")).to_have_attribute("aria-label", "2 server problems")
+    expect(page.locator("#backend-warning-summary")).to_have_attribute(
+        "aria-label", "2 server problems"
+    )
     page.locator("#backend-warning-summary").click()
     expect(page.locator("#backend-warning-list li")).to_have_text(
         ["No database backup since 2026-12-05", "Something else"]
     )
 
 
-@pytest.mark.parametrize(("status", "body"), [
-    (200, {"ok": True, "problems": []}),
-    (401, {"error": "Invalid token"}),
-    (503, {}),
-    (0, None),
-])
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        (200, {"ok": True, "problems": []}),
+        (401, {"error": "Invalid token"}),
+        (503, {}),
+        (0, None),
+    ],
+)
 def test_backend_warning_hidden_when_nothing_is_wrong_or_status_unavailable(
     page: Page, frontend_url: str, status: int, body: dict | None
 ):
@@ -1539,7 +1674,9 @@ def test_backend_warning_hidden_when_nothing_is_wrong_or_status_unavailable(
     expect(page.locator("#backend-warning")).to_be_hidden()
 
 
-def test_backend_warning_not_requested_or_shown_when_signed_out(page: Page, frontend_url: str):
+def test_backend_warning_not_requested_or_shown_when_signed_out(
+    page: Page, frontend_url: str
+):
     seen = _stub_backend_status(page, 200, NO_BACKUP)
     page.goto(frontend_url)
 
@@ -1564,7 +1701,9 @@ def _open_work_tab_on(page: Page, frontend_url: str, today: date) -> None:
 
     Chromium has Temporal, which ignores Playwright's clock, so both are pinned.
     """
-    page.clock.set_fixed_time(datetime(today.year, today.month, today.day, 12, tzinfo=UTC))
+    page.clock.set_fixed_time(
+        datetime(today.year, today.month, today.day, 12, tzinfo=UTC)
+    )
     page.add_init_script(
         "Temporal.Now.plainDateISO = () => Temporal.PlainDate.from("
         f"'{today.isoformat()}');"
@@ -1572,7 +1711,9 @@ def _open_work_tab_on(page: Page, frontend_url: str, today: date) -> None:
     page.goto(f"{frontend_url}?tab=work")
 
 
-def test_work_tab_highlights_only_today_in_the_current_month(page: Page, frontend_url: str):
+def test_work_tab_highlights_only_today_in_the_current_month(
+    page: Page, frontend_url: str
+):
     """Today's row is marked, also for assistive technology, and nothing is marked in other months."""
     _open_work_tab_on(page, frontend_url, date(2026, 3, 18))
 
@@ -1603,7 +1744,11 @@ def test_work_tab_highlights_today_when_it_is_a_weekend(page: Page, frontend_url
     expect(today).to_have_class("work-day weekend today")
 
 
-PENDING_DELETE_KEYS = ("asthma-pending-deletes", "ritalin-pending-deletes", "work-pending-deletes")
+PENDING_DELETE_KEYS = (
+    "asthma-pending-deletes",
+    "ritalin-pending-deletes",
+    "work-pending-deletes",
+)
 
 
 def sign_in_with_backend(page: Page, backend_url, code: str) -> tuple[str, str]:
@@ -1619,16 +1764,22 @@ def sign_in_with_backend(page: Page, backend_url, code: str) -> tuple[str, str]:
 def cloud_asthma_event_ids(base_url: str, token: str) -> list[str]:
     import requests
 
-    response = requests.get(f"{base_url}/events", headers={"Authorization": f"Bearer {token}"}, timeout=5)
+    response = requests.get(
+        f"{base_url}/events", headers={"Authorization": f"Bearer {token}"}, timeout=5
+    )
     return [event["id"] for event in response.json()["events"]]
 
 
-def wait_for_cloud_asthma_event_count(page: Page, base_url: str, token: str, count: int) -> None:
+def wait_for_cloud_asthma_event_count(
+    page: Page, base_url: str, token: str, count: int
+) -> None:
     for _ in range(40):
         if len(cloud_asthma_event_ids(base_url, token)) == count:
             return
         page.wait_for_timeout(250)
-    raise AssertionError(f"cloud never reached {count} asthma events: {cloud_asthma_event_ids(base_url, token)}")
+    raise AssertionError(
+        f"cloud never reached {count} asthma events: {cloud_asthma_event_ids(base_url, token)}"
+    )
 
 
 def log_one_ventoline_dose(page: Page) -> None:
@@ -1637,7 +1788,9 @@ def log_one_ventoline_dose(page: Page) -> None:
     expect(page.locator(".entry")).to_have_count(1)
 
 
-def test_automatic_push_with_no_changes_is_silent(page: Page, frontend_url: str, backend_url):
+def test_automatic_push_with_no_changes_is_silent(
+    page: Page, frontend_url: str, backend_url
+):
     sign_in_with_backend(page, backend_url, "AUTOIDLE")
     page.goto(frontend_url)
     with page.expect_response("**/status"):
@@ -1645,7 +1798,9 @@ def test_automatic_push_with_no_changes_is_silent(page: Page, frontend_url: str,
     expect(page.locator("#toast")).to_be_empty()
 
 
-def test_new_entry_uploads_without_pressing_sync(page: Page, frontend_url: str, backend_url):
+def test_new_entry_uploads_without_pressing_sync(
+    page: Page, frontend_url: str, backend_url
+):
     base_url, token = sign_in_with_backend(page, backend_url, "AUTOPUSH")
     page.goto(frontend_url)
 
@@ -1655,7 +1810,9 @@ def test_new_entry_uploads_without_pressing_sync(page: Page, frontend_url: str, 
     expect(page.locator("#toast.show")).to_have_text("✓ Synced to cloud")
 
 
-def test_failed_cloud_delete_is_retried_and_not_resurrected(page: Page, frontend_url: str, backend_url):
+def test_failed_cloud_delete_is_retried_and_not_resurrected(
+    page: Page, frontend_url: str, backend_url
+):
     base_url, token = sign_in_with_backend(page, backend_url, "AUTODEL")
     page.goto(frontend_url)
     log_one_ventoline_dose(page)
@@ -1703,9 +1860,14 @@ def test_reconnecting_keeps_pending_deletes(page: Page, frontend_url: str, backe
         assert page.evaluate(f"localStorage.getItem('{key}')") == '["x"]'
 
 
-def test_automatic_push_shows_session_expired(page: Page, frontend_url: str, backend_url):
+def test_automatic_push_shows_session_expired(
+    page: Page, frontend_url: str, backend_url
+):
     sign_in_with_backend(page, backend_url, "AUTO401")
-    page.route("**/events/batch", lambda route: route.fulfill(status=401, body='{"error": "unauthorized"}'))
+    page.route(
+        "**/events/batch",
+        lambda route: route.fulfill(status=401, body='{"error": "unauthorized"}'),
+    )
     page.goto(frontend_url)
 
     log_one_ventoline_dose(page)

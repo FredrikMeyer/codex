@@ -6,7 +6,6 @@ and attributes such as preventive. Events are identified by a client-generated
 UUID that makes saves idempotent.
 """
 
-
 import pytest
 
 from app.main import create_app
@@ -43,6 +42,7 @@ def _valid_event(**overrides):
 
 # --- POST /events authentication ---
 
+
 def test_post_events_requires_token(client):
     """POST /events returns 401 without a token."""
     response = client.post("/events", json={"event": _valid_event()})
@@ -51,6 +51,7 @@ def test_post_events_requires_token(client):
 
 # --- GET /events authentication ---
 
+
 def test_get_events_requires_token(client):
     """GET /events returns 401 without a token."""
     response = client.get("/events")
@@ -58,6 +59,7 @@ def test_get_events_requires_token(client):
 
 
 # --- POST /events happy path ---
+
 
 def test_post_event_saves_and_get_returns_it(auth_token):
     """A saved event is returned by GET /events."""
@@ -81,7 +83,9 @@ def test_post_event_with_preventive_true(auth_token):
     test_client, _, token = auth_token
     headers = {"Authorization": f"Bearer {token}"}
 
-    test_client.post("/events", json={"event": _valid_event(preventive=True)}, headers=headers)
+    test_client.post(
+        "/events", json={"event": _valid_event(preventive=True)}, headers=headers
+    )
 
     events = test_client.get("/events", headers=headers).get_json()["events"]
     assert events[0]["preventive"] is True
@@ -125,6 +129,7 @@ def test_invalid_date_format_returns_400(auth_token):
 
 # --- GET /events happy path ---
 
+
 def test_get_events_returns_empty_for_new_user(auth_token):
     """GET /events returns empty list when user has no events."""
     test_client, _, token = auth_token
@@ -139,11 +144,21 @@ def test_get_events_excludes_other_users(auth_token):
     headers1 = {"Authorization": f"Bearer {token1}"}
 
     code2 = test_client.post("/generate-code").get_json()["code"]
-    token2 = test_client.post("/generate-token", json={"code": code2}).get_json()["token"]
+    token2 = test_client.post("/generate-token", json={"code": code2}).get_json()[
+        "token"
+    ]
     headers2 = {"Authorization": f"Bearer {token2}"}
 
-    test_client.post("/events/batch", json={"events": [_valid_event(id="user1-event")]}, headers=headers1)
-    test_client.post("/events/batch", json={"events": [_valid_event(id="user2-event")]}, headers=headers2)
+    test_client.post(
+        "/events/batch",
+        json={"events": [_valid_event(id="user1-event")]},
+        headers=headers1,
+    )
+    test_client.post(
+        "/events/batch",
+        json={"events": [_valid_event(id="user2-event")]},
+        headers=headers2,
+    )
 
     events = test_client.get("/events", headers=headers1).get_json()["events"]
     assert len(events) == 1
@@ -151,6 +166,7 @@ def test_get_events_excludes_other_users(auth_token):
 
 
 # --- Batch endpoint ---
+
 
 def test_batch_post_requires_token(client):
     """POST /events/batch returns 401 without a token."""
@@ -163,7 +179,11 @@ def test_batch_post_round_trips_all_fields(auth_token):
     test_client, _, token = auth_token
     headers = {"Authorization": f"Bearer {token}"}
 
-    test_client.post("/events/batch", json={"events": [_valid_event(preventive=True)]}, headers=headers)
+    test_client.post(
+        "/events/batch",
+        json={"events": [_valid_event(preventive=True)]},
+        headers=headers,
+    )
 
     events = test_client.get("/events", headers=headers).get_json()["events"]
     assert len(events) == 1
@@ -181,9 +201,15 @@ def test_batch_post_saves_multiple_events(auth_token):
     """POST /events/batch saves all events and GET returns them."""
     test_client, _, token = auth_token
     headers = {"Authorization": f"Bearer {token}"}
-    events = [_valid_event(id="batch-1"), _valid_event(id="batch-2"), _valid_event(id="batch-3")]
+    events = [
+        _valid_event(id="batch-1"),
+        _valid_event(id="batch-2"),
+        _valid_event(id="batch-3"),
+    ]
 
-    response = test_client.post("/events/batch", json={"events": events}, headers=headers)
+    response = test_client.post(
+        "/events/batch", json={"events": events}, headers=headers
+    )
 
     assert response.status_code == 200
     assert response.get_json() == {"saved": 3, "duplicates": 0}
@@ -198,7 +224,9 @@ def test_batch_post_skips_duplicates(auth_token):
     events = [_valid_event(id="dup-1"), _valid_event(id="dup-2")]
 
     test_client.post("/events/batch", json={"events": events}, headers=headers)
-    response = test_client.post("/events/batch", json={"events": events}, headers=headers)
+    response = test_client.post(
+        "/events/batch", json={"events": events}, headers=headers
+    )
 
     assert response.get_json() == {"saved": 0, "duplicates": 2}
     stored = test_client.get("/events", headers=headers).get_json()["events"]
@@ -210,7 +238,9 @@ def test_batch_post_partial_duplicates(auth_token):
     test_client, _, token = auth_token
     headers = {"Authorization": f"Bearer {token}"}
 
-    test_client.post("/events/batch", json={"events": [_valid_event(id="existing")]}, headers=headers)
+    test_client.post(
+        "/events/batch", json={"events": [_valid_event(id="existing")]}, headers=headers
+    )
     response = test_client.post(
         "/events/batch",
         json={"events": [_valid_event(id="existing"), _valid_event(id="new-one")]},
@@ -226,7 +256,9 @@ def test_batch_post_invalid_event_returns_400(auth_token):
     headers = {"Authorization": f"Bearer {token}"}
     events = [_valid_event(id="ok"), _valid_event(id="bad", type="inhaler")]
 
-    response = test_client.post("/events/batch", json={"events": events}, headers=headers)
+    response = test_client.post(
+        "/events/batch", json={"events": events}, headers=headers
+    )
 
     assert response.status_code == 400
     body = response.get_json()
@@ -241,7 +273,9 @@ def test_batch_post_missing_events_key_returns_400(auth_token):
     """POST /events/batch without 'events' key returns 400."""
     test_client, _, token = auth_token
     response = test_client.post(
-        "/events/batch", json={"not_events": []}, headers={"Authorization": f"Bearer {token}"}
+        "/events/batch",
+        json={"not_events": []},
+        headers={"Authorization": f"Bearer {token}"},
     )
     assert response.status_code == 400
 
@@ -250,13 +284,16 @@ def test_batch_post_empty_list_returns_zero(auth_token):
     """POST /events/batch with empty list saves nothing."""
     test_client, _, token = auth_token
     response = test_client.post(
-        "/events/batch", json={"events": []}, headers={"Authorization": f"Bearer {token}"}
+        "/events/batch",
+        json={"events": []},
+        headers={"Authorization": f"Bearer {token}"},
     )
     assert response.status_code == 200
     assert response.get_json() == {"saved": 0, "duplicates": 0}
 
 
 # --- DELETE /events ---
+
 
 def test_delete_events_requires_token(client):
     """DELETE /events returns 401 without a token."""
@@ -269,7 +306,11 @@ def test_delete_events_removes_specified_ids(auth_token):
     test_client, _, token = auth_token
     headers = {"Authorization": f"Bearer {token}"}
 
-    test_client.post("/events/batch", json={"events": [_valid_event(id="e1"), _valid_event(id="e2")]}, headers=headers)
+    test_client.post(
+        "/events/batch",
+        json={"events": [_valid_event(id="e1"), _valid_event(id="e2")]},
+        headers=headers,
+    )
 
     response = test_client.delete("/events", json={"ids": ["e1"]}, headers=headers)
     assert response.status_code == 200
@@ -284,7 +325,9 @@ def test_delete_events_with_unknown_id_is_a_noop(auth_token):
     test_client, _, token = auth_token
     headers = {"Authorization": f"Bearer {token}"}
 
-    response = test_client.delete("/events", json={"ids": ["does-not-exist"]}, headers=headers)
+    response = test_client.delete(
+        "/events", json={"ids": ["does-not-exist"]}, headers=headers
+    )
     assert response.status_code == 200
 
 
@@ -294,10 +337,14 @@ def test_delete_events_only_affects_requesting_user(auth_token):
     headers1 = {"Authorization": f"Bearer {token1}"}
 
     code2 = test_client.post("/generate-code").get_json()["code"]
-    token2 = test_client.post("/generate-token", json={"code": code2}).get_json()["token"]
+    token2 = test_client.post("/generate-token", json={"code": code2}).get_json()[
+        "token"
+    ]
     headers2 = {"Authorization": f"Bearer {token2}"}
 
-    test_client.post("/events", json={"event": _valid_event(id="shared-id")}, headers=headers2)
+    test_client.post(
+        "/events", json={"event": _valid_event(id="shared-id")}, headers=headers2
+    )
 
     test_client.delete("/events", json={"ids": ["shared-id"]}, headers=headers1)
 

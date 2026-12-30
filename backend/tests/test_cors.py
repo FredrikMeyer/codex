@@ -26,8 +26,7 @@ def client(tmp_path: Path):
 def test_cors_headers_present_on_generate_code(client):
     """CORS headers are present on /generate-code endpoint."""
     response = client.post(
-        "/generate-code",
-        headers={"Origin": "https://example.github.io"}
+        "/generate-code", headers={"Origin": "https://example.github.io"}
     )
 
     assert response.status_code == 200
@@ -37,9 +36,7 @@ def test_cors_headers_present_on_generate_code(client):
 def test_cors_headers_present_on_login(client):
     """CORS headers are present on /login endpoint."""
     response = client.post(
-        "/login",
-        json={"code": "TEST"},
-        headers={"Origin": "https://example.github.io"}
+        "/login", json={"code": "TEST"}, headers={"Origin": "https://example.github.io"}
     )
 
     # Even on error, CORS headers should be present
@@ -51,7 +48,7 @@ def test_cors_headers_present_on_generate_token(client):
     response = client.post(
         "/generate-token",
         json={"code": "TEST"},
-        headers={"Origin": "https://example.github.io"}
+        headers={"Origin": "https://example.github.io"},
     )
 
     # Even on error, CORS headers should be present
@@ -62,8 +59,16 @@ def test_cors_headers_present_on_events(client):
     """CORS headers are present on /events endpoint."""
     response = client.post(
         "/events",
-        json={"event": {"id": "x", "date": "2026-02-09", "timestamp": "2026-02-09T12:00:00Z", "type": "spray", "count": 1}},
-        headers={"Origin": "https://example.github.io"}
+        json={
+            "event": {
+                "id": "x",
+                "date": "2026-02-09",
+                "timestamp": "2026-02-09T12:00:00Z",
+                "type": "spray",
+                "count": 1,
+            }
+        },
+        headers={"Origin": "https://example.github.io"},
     )
 
     # Even on error, CORS headers should be present
@@ -73,8 +78,7 @@ def test_cors_headers_present_on_events(client):
 def test_cors_allows_credentials(client):
     """CORS configuration allows credentials (needed for auth headers)."""
     response = client.post(
-        "/generate-code",
-        headers={"Origin": "https://example.github.io"}
+        "/generate-code", headers={"Origin": "https://example.github.io"}
     )
 
     # Credentials must be allowed for Authorization header
@@ -88,8 +92,8 @@ def test_cors_preflight_request(client):
         headers={
             "Origin": "https://example.github.io",
             "Access-Control-Request-Method": "POST",
-            "Access-Control-Request-Headers": "Content-Type,Authorization"
-        }
+            "Access-Control-Request-Headers": "Content-Type,Authorization",
+        },
     )
 
     # Preflight should return 200
@@ -108,8 +112,8 @@ def test_cors_allows_authorization_header(client):
         headers={
             "Origin": "https://example.github.io",
             "Access-Control-Request-Method": "POST",
-            "Access-Control-Request-Headers": "Authorization"
-        }
+            "Access-Control-Request-Headers": "Authorization",
+        },
     )
 
     # Authorization header should be allowed
@@ -124,8 +128,8 @@ def test_cors_allows_content_type_header(client):
         headers={
             "Origin": "https://example.github.io",
             "Access-Control-Request-Method": "POST",
-            "Access-Control-Request-Headers": "Content-Type"
-        }
+            "Access-Control-Request-Headers": "Content-Type",
+        },
     )
 
     # Content-Type header should be allowed
@@ -139,8 +143,8 @@ def test_cors_allows_post_method(client):
         "/events",
         headers={
             "Origin": "https://example.github.io",
-            "Access-Control-Request-Method": "POST"
-        }
+            "Access-Control-Request-Method": "POST",
+        },
     )
 
     # POST method should be allowed

@@ -69,18 +69,42 @@ def test_multiple_devices_survive_restart_and_are_isolated(tmp_path: Path):
             client.post("/generate-token", json={"code": "ABC123"}).get_json()["token"]
             for _ in range(3)
         ]
-        other_token = client.post("/generate-token", json={"code": "OTHER1"}).get_json()["token"]
+        other_token = client.post(
+            "/generate-token", json={"code": "OTHER1"}
+        ).get_json()["token"]
         assert len(set(tokens)) == 3
-        event = {"id": "private-event", "date": "2026-01-01", "timestamp": "2026-01-01T12:00:00Z", "type": "spray", "count": 1}
-        assert client.post("/events", json={"event": event}, headers={"Authorization": f"Bearer {tokens[0]}"}).status_code == 200
+        event = {
+            "id": "private-event",
+            "date": "2026-01-01",
+            "timestamp": "2026-01-01T12:00:00Z",
+            "type": "spray",
+            "count": 1,
+        }
+        assert (
+            client.post(
+                "/events",
+                json={"event": event},
+                headers={"Authorization": f"Bearer {tokens[0]}"},
+            ).status_code
+            == 200
+        )
     app = create_app(db_file)
     with app.test_client() as client:
         for token in tokens:
-            response = client.get("/events", headers={"Authorization": f"Bearer {token}"})
+            response = client.get(
+                "/events", headers={"Authorization": f"Bearer {token}"}
+            )
             assert response.status_code == 200
-            assert any(event["id"] == "private-event" for event in response.get_json()["events"])
-        response = client.get("/events", headers={"Authorization": f"Bearer {other_token}"})
-        assert all(event["id"] != "private-event" for event in response.get_json()["events"])
+            assert any(
+                event["id"] == "private-event"
+                for event in response.get_json()["events"]
+            )
+        response = client.get(
+            "/events", headers={"Authorization": f"Bearer {other_token}"}
+        )
+        assert all(
+            event["id"] != "private-event" for event in response.get_json()["events"]
+        )
 
 
 def test_concurrent_sqlite_token_issuance(tmp_path: Path):
@@ -93,14 +117,21 @@ def test_concurrent_sqlite_token_issuance(tmp_path: Path):
 
     def issue(worker):
         with worker.test_client() as client:
-            return client.post("/generate-token", json={"code": code}).get_json()["token"]
+            return client.post("/generate-token", json={"code": code}).get_json()[
+                "token"
+            ]
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         tokens = list(pool.map(issue, (app, second_worker)))
     assert len(set(tokens)) == 2
     with app.test_client() as client:
         for token in tokens:
-            assert client.get("/code", headers={"Authorization": f"Bearer {token}"}).status_code == 200
+            assert (
+                client.get(
+                    "/code", headers={"Authorization": f"Bearer {token}"}
+                ).status_code
+                == 200
+            )
 
 
 def test_missing_authorization_header_returns_401(valid_token):
@@ -122,16 +153,12 @@ def test_invalid_authorization_format_returns_401(valid_token):
     token, test_client = valid_token
 
     # Wrong format: missing "Bearer"
-    response = test_client.get(
-        "/test-protected",
-        headers={"Authorization": token}
-    )
+    response = test_client.get("/test-protected", headers={"Authorization": token})
     assert response.status_code == 401
 
     # Wrong format: wrong prefix
     response = test_client.get(
-        "/test-protected",
-        headers={"Authorization": f"Token {token}"}
+        "/test-protected", headers={"Authorization": f"Token {token}"}
     )
     assert response.status_code == 401
 
@@ -142,8 +169,7 @@ def test_invalid_token_returns_401(valid_token):
 
     # Invalid token
     response = test_client.get(
-        "/test-protected",
-        headers={"Authorization": "Bearer invalid-token-12345"}
+        "/test-protected", headers={"Authorization": "Bearer invalid-token-12345"}
     )
 
     assert response.status_code == 401
@@ -156,8 +182,7 @@ def test_valid_token_allows_access(valid_token):
     token, test_client = valid_token
 
     response = test_client.get(
-        "/test-protected",
-        headers={"Authorization": f"Bearer {token}"}
+        "/test-protected", headers={"Authorization": f"Bearer {token}"}
     )
 
     assert response.status_code == 200
@@ -171,8 +196,7 @@ def test_token_validation_is_case_sensitive(valid_token):
 
     # Try with uppercase token (should fail)
     response = test_client.get(
-        "/test-protected",
-        headers={"Authorization": f"Bearer {token.upper()}"}
+        "/test-protected", headers={"Authorization": f"Bearer {token.upper()}"}
     )
 
     assert response.status_code == 401
@@ -184,21 +208,23 @@ def test_multiple_valid_tokens_work(client):
 
     # Generate two different tokens
     code1 = test_client.post("/generate-code").get_json()["code"]
-    token1 = test_client.post("/generate-token", json={"code": code1}).get_json()["token"]
+    token1 = test_client.post("/generate-token", json={"code": code1}).get_json()[
+        "token"
+    ]
 
     code2 = test_client.post("/generate-code").get_json()["code"]
-    token2 = test_client.post("/generate-token", json={"code": code2}).get_json()["token"]
+    token2 = test_client.post("/generate-token", json={"code": code2}).get_json()[
+        "token"
+    ]
 
     # Both tokens should work
     response1 = test_client.get(
-        "/test-protected",
-        headers={"Authorization": f"Bearer {token1}"}
+        "/test-protected", headers={"Authorization": f"Bearer {token1}"}
     )
     assert response1.status_code == 200
 
     response2 = test_client.get(
-        "/test-protected",
-        headers={"Authorization": f"Bearer {token2}"}
+        "/test-protected", headers={"Authorization": f"Bearer {token2}"}
     )
     assert response2.status_code == 200
 
@@ -209,8 +235,7 @@ def test_decorator_preserves_endpoint_functionality(valid_token):
 
     # The protected endpoint should still return its normal response
     response = test_client.get(
-        "/test-protected",
-        headers={"Authorization": f"Bearer {token}"}
+        "/test-protected", headers={"Authorization": f"Bearer {token}"}
     )
 
     assert response.status_code == 200
@@ -225,8 +250,7 @@ def test_whitespace_in_token_is_handled(valid_token):
 
     # Extra spaces around Bearer
     response = test_client.get(
-        "/test-protected",
-        headers={"Authorization": f"  Bearer   {token}  "}
+        "/test-protected", headers={"Authorization": f"  Bearer   {token}  "}
     )
 
     # Should still work (or consistently fail)
@@ -238,9 +262,6 @@ def test_empty_bearer_token_returns_401(valid_token):
     """Empty token after 'Bearer' is rejected."""
     _token, test_client = valid_token
 
-    response = test_client.get(
-        "/test-protected",
-        headers={"Authorization": "Bearer "}
-    )
+    response = test_client.get("/test-protected", headers={"Authorization": "Bearer "})
 
     assert response.status_code == 401

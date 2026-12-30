@@ -24,7 +24,9 @@ PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
         (date(2026, 3, 20), date(2026, 3, 14)),  # Friday
     ],
 )
-def test_last_saturday_is_the_latest_saturday_on_or_before_the_date(base: date, expected: date) -> None:
+def test_last_saturday_is_the_latest_saturday_on_or_before_the_date(
+    base: date, expected: date
+) -> None:
     assert tool.last_saturday(base) == expected
     assert expected.weekday() == 5
 
@@ -50,13 +52,20 @@ def test_seed_events_are_accepted_by_the_backend_models(make_events, model) -> N
     assert len({event["id"] for event in events}) == len(events)
 
 
-def test_work_history_covers_the_workdays_of_the_month_up_to_today_with_two_days_off() -> None:
+def test_work_history_covers_the_workdays_of_the_month_up_to_today_with_two_days_off() -> (
+    None
+):
     events = tool.work_history(WEDNESDAY)
     days = [date.fromisoformat(str(event["date"])) for event in events]
 
-    assert days == [d for d in days if d.weekday() < 5 and date(2026, 3, 1) <= d <= WEDNESDAY]
+    assert days == [
+        d for d in days if d.weekday() < 5 and date(2026, 3, 1) <= d <= WEDNESDAY
+    ]
     assert WEDNESDAY in days
-    assert sorted(str(e["kind"]) for e in events if e["kind"] != "worked") == ["sick", "vacation"]
+    assert sorted(str(e["kind"]) for e in events if e["kind"] != "worked") == [
+        "sick",
+        "vacation",
+    ]
     assert {e["hours"] for e in events if e["kind"] == "worked"} == {7.5}
 
 
@@ -75,35 +84,71 @@ def test_scenario_names_are_unique() -> None:
         (["no-such-state"], 0),
     ],
 )
-def test_only_filters_scenarios_by_name_fragment(only: list[str], expected: int) -> None:
+def test_only_filters_scenarios_by_name_fragment(
+    only: list[str], expected: int
+) -> None:
     assert len(tool.select_scenarios(tool.SCENARIOS, only)) == expected
 
 
 def test_init_script_pins_the_date_seeds_storage_and_points_at_the_backend() -> None:
-    script = tool.init_script(WEDNESDAY, {"work-entries": "[]"}, "http://127.0.0.1:1234")
+    script = tool.init_script(
+        WEDNESDAY, {"work-entries": "[]"}, "http://127.0.0.1:1234"
+    )
 
-    assert "Temporal.PlainDate.from(\"2026-03-18\")" in script
+    assert 'Temporal.PlainDate.from("2026-03-18")' in script
     assert 'localStorage.setItem("work-entries", "[]")' in script
     assert 'window.backendUrl = "http://127.0.0.1:1234"' in script
 
 
-def test_script_writes_images_for_a_signed_out_and_a_signed_in_state(tmp_path: Path) -> None:
+def test_script_writes_images_for_a_signed_out_and_a_signed_in_state(
+    tmp_path: Path,
+) -> None:
     result = subprocess.run(
-        [sys.executable, "-m", "tools.screenshot_states", "--only", "work-today-weekend", "sync-signed-in",
-         "--viewport", "mobile", "--today", "2026-03-18", "--out", str(tmp_path)],
-        cwd=BACKEND_DIR, capture_output=True, text=True, timeout=120, check=False,
+        [
+            sys.executable,
+            "-m",
+            "tools.screenshot_states",
+            "--only",
+            "work-today-weekend",
+            "sync-signed-in",
+            "--viewport",
+            "mobile",
+            "--today",
+            "2026-03-18",
+            "--out",
+            str(tmp_path),
+        ],
+        cwd=BACKEND_DIR,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
     images = sorted(path.name for path in tmp_path.glob("*.png"))
     assert images == ["sync-signed-in-mobile.png", "work-today-weekend-mobile.png"]
-    assert all(path.read_bytes().startswith(PNG_SIGNATURE) for path in tmp_path.glob("*.png"))
+    assert all(
+        path.read_bytes().startswith(PNG_SIGNATURE) for path in tmp_path.glob("*.png")
+    )
 
 
 def test_script_reports_unknown_states_with_a_non_zero_exit(tmp_path: Path) -> None:
     result = subprocess.run(
-        [sys.executable, "-m", "tools.screenshot_states", "--only", "no-such-state", "--out", str(tmp_path)],
-        cwd=BACKEND_DIR, capture_output=True, text=True, timeout=60, check=False,
+        [
+            sys.executable,
+            "-m",
+            "tools.screenshot_states",
+            "--only",
+            "no-such-state",
+            "--out",
+            str(tmp_path),
+        ],
+        cwd=BACKEND_DIR,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
     )
 
     assert result.returncode == 2

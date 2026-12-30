@@ -60,7 +60,9 @@ def test_get_code_returns_code_for_authenticated_user(auth_token):
 def test_get_code_with_invalid_token_returns_401(client):
     """Invalid token returns 401."""
     test_client, _ = client
-    response = test_client.get("/code", headers={"Authorization": "Bearer invalid-token"})
+    response = test_client.get(
+        "/code", headers={"Authorization": "Bearer invalid-token"}
+    )
     assert response.status_code == 401
 
 
@@ -83,7 +85,9 @@ def test_get_code_rate_limiting(auth_token):
 
     # Make 10 requests (rate limit)
     for _ in range(10):
-        response = test_client.get("/code", headers={"Authorization": f"Bearer {token}"})
+        response = test_client.get(
+            "/code", headers={"Authorization": f"Bearer {token}"}
+        )
         assert response.status_code == 200
 
     # 11th request should be rate limited
@@ -97,7 +101,9 @@ def test_get_code_returns_same_code_on_multiple_calls(auth_token):
 
     # Call endpoint multiple times
     for _ in range(3):
-        response = test_client.get("/code", headers={"Authorization": f"Bearer {token}"})
+        response = test_client.get(
+            "/code", headers={"Authorization": f"Bearer {token}"}
+        )
         assert response.status_code == 200
         data = response.get_json()
         assert data["code"] == expected_code

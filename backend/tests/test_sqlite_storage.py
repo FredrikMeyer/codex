@@ -84,21 +84,39 @@ def _work_event(
     kind: Literal["worked", "vacation", "sick"] = "worked",
     hours: float = 7.5,
 ) -> WorkEventData:
-    return {"id": id, "date": date, "timestamp": timestamp, "kind": kind, "hours": hours}
+    return {
+        "id": id,
+        "date": date,
+        "timestamp": timestamp,
+        "kind": kind,
+        "hours": hours,
+    }
 
 
 # --- codes ---
+
 
 def test_passkey_challenges_are_bound_and_single_use(storage: SqliteStorage) -> None:
     storage.upsert_code(_code_entry())
     challenge_id, challenge = storage.create_passkey_challenge("registration", "ABC123")
     assert len(challenge) == 32
-    assert storage.consume_passkey_challenge(challenge_id, "registration", "OTHER1") is None
+    assert (
+        storage.consume_passkey_challenge(challenge_id, "registration", "OTHER1")
+        is None
+    )
     assert storage.consume_passkey_challenge(challenge_id, "authentication") is None
-    assert storage.consume_passkey_challenge(challenge_id, "registration", "ABC123") == challenge
-    assert storage.consume_passkey_challenge(challenge_id, "registration", "ABC123") is None
+    assert (
+        storage.consume_passkey_challenge(challenge_id, "registration", "ABC123")
+        == challenge
+    )
+    assert (
+        storage.consume_passkey_challenge(challenge_id, "registration", "ABC123")
+        is None
+    )
     auth_id, auth_challenge = storage.create_passkey_challenge("authentication")
-    assert storage.consume_passkey_challenge(auth_id, "authentication") == auth_challenge
+    assert (
+        storage.consume_passkey_challenge(auth_id, "authentication") == auth_challenge
+    )
     with pytest.raises(ValueError):
         storage.create_passkey_challenge("registration")
     with pytest.raises(ValueError):
@@ -107,7 +125,9 @@ def test_passkey_challenges_are_bound_and_single_use(storage: SqliteStorage) -> 
         storage.create_passkey_challenge("registration", "MISSING")
 
 
-def test_passkey_challenge_expires_at_deadline(storage: SqliteStorage, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_passkey_challenge_expires_at_deadline(
+    storage: SqliteStorage, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr("app.sqlite_storage.time.time", lambda: 1000)
     challenge_id, _ = storage.create_passkey_challenge("authentication")
     monkeypatch.setattr("app.sqlite_storage.time.time", lambda: 1300)
@@ -123,12 +143,20 @@ def test_passkey_challenge_consumed_once_across_workers(tmp_path: Path) -> None:
     second = SqliteStorage(db)
     try:
         with ThreadPoolExecutor(max_workers=2) as pool:
-            results = list(pool.map(lambda worker: worker.consume_passkey_challenge(challenge_id, "authentication"), (first, second)))
+            results = list(
+                pool.map(
+                    lambda worker: worker.consume_passkey_challenge(
+                        challenge_id, "authentication"
+                    ),
+                    (first, second),
+                )
+            )
         assert results.count(challenge) == 1
         assert results.count(None) == 1
     finally:
         first.close()
         second.close()
+
 
 def test_passkey_handle_survives_account_updates_and_restart(tmp_path: Path) -> None:
     db = tmp_path / "storage.db"
@@ -157,7 +185,12 @@ def test_concurrent_workers_create_one_passkey_handle(tmp_path: Path) -> None:
     second = SqliteStorage(db)
     try:
         with ThreadPoolExecutor(max_workers=2) as pool:
-            handles = list(pool.map(lambda storage: storage.get_or_create_passkey_user_handle("ABC123"), (first, second)))
+            handles = list(
+                pool.map(
+                    lambda storage: storage.get_or_create_passkey_user_handle("ABC123"),
+                    (first, second),
+                )
+            )
         assert handles[0] == handles[1]
     finally:
         first.close()
@@ -171,9 +204,27 @@ def test_passkey_credentials_persist_and_are_scoped_to_account(tmp_path: Path) -
     storage.upsert_code(_code_entry(code="OTHER1"))
     storage.get_or_create_passkey_user_handle("ABC123")
     storage.get_or_create_passkey_user_handle("OTHER1")
-    first = PasskeyCredential(credential_id=b"id-1", code="ABC123", public_key=b"key-1", sign_count=0, created_at="2026-01-01")
-    second = PasskeyCredential(credential_id=b"id-2", code="ABC123", public_key=b"key-2", sign_count=4, created_at="2026-01-02")
-    other = PasskeyCredential(credential_id=b"id-3", code="OTHER1", public_key=b"key-3", sign_count=0, created_at="2026-01-03")
+    first = PasskeyCredential(
+        credential_id=b"id-1",
+        code="ABC123",
+        public_key=b"key-1",
+        sign_count=0,
+        created_at="2026-01-01",
+    )
+    second = PasskeyCredential(
+        credential_id=b"id-2",
+        code="ABC123",
+        public_key=b"key-2",
+        sign_count=4,
+        created_at="2026-01-02",
+    )
+    other = PasskeyCredential(
+        credential_id=b"id-3",
+        code="OTHER1",
+        public_key=b"key-3",
+        sign_count=0,
+        created_at="2026-01-03",
+    )
     for credential in (first, second, other):
         storage.add_passkey_credential(credential)
     storage.upsert_code(_code_entry(last_login_at="2026-01-04"))
@@ -181,15 +232,22 @@ def test_passkey_credentials_persist_and_are_scoped_to_account(tmp_path: Path) -
 
     storage = SqliteStorage(db)
     try:
-        assert storage.list_passkey_credentials("ABC123") == [{**first, "label": "Passkey"}, {**second, "label": "Passkey"}]
-        assert storage.list_passkey_credentials("OTHER1") == [{**other, "label": "Passkey"}]
+        assert storage.list_passkey_credentials("ABC123") == [
+            {**first, "label": "Passkey"},
+            {**second, "label": "Passkey"},
+        ]
+        assert storage.list_passkey_credentials("OTHER1") == [
+            {**other, "label": "Passkey"}
+        ]
         assert storage.get_passkey_credential(b"id-1") == {**first, "label": "Passkey"}
         assert storage.get_passkey_credential(b"unknown") is None
         with pytest.raises(sqlite3.IntegrityError):
             storage.add_passkey_credential({**first, "code": "OTHER1"})
         assert storage.get_passkey_credential(b"id-1") == {**first, "label": "Passkey"}
         with pytest.raises(ValueError, match="no passkey user handle"):
-            storage.add_passkey_credential({**first, "credential_id": b"new", "code": "UNKNOWN"})
+            storage.add_passkey_credential(
+                {**first, "credential_id": b"new", "code": "UNKNOWN"}
+            )
     finally:
         storage.close()
 
@@ -198,8 +256,13 @@ def test_passkey_metadata_and_counter_updates(storage: SqliteStorage) -> None:
     storage.upsert_code(_code_entry())
     storage.get_or_create_passkey_user_handle("ABC123")
     credential = PasskeyCredential(
-        credential_id=b"id", code="ABC123", public_key=b"key", sign_count=3,
-        created_at="2026-01-01", device_type="multi_device", backed_up=False,
+        credential_id=b"id",
+        code="ABC123",
+        public_key=b"key",
+        sign_count=3,
+        created_at="2026-01-01",
+        device_type="multi_device",
+        backed_up=False,
         transports=["internal", "hybrid"],
     )
     storage.add_passkey_credential(credential)
@@ -207,7 +270,11 @@ def test_passkey_metadata_and_counter_updates(storage: SqliteStorage) -> None:
     assert storage.update_passkey_after_authentication(b"id", 3, 4, True)
     assert not storage.update_passkey_after_authentication(b"id", 3, 5, False)
     updated = storage.get_passkey_credential(b"id")
-    assert updated is not None and updated["sign_count"] == 4 and updated["backed_up"] is True
+    assert (
+        updated is not None
+        and updated["sign_count"] == 4
+        and updated["backed_up"] is True
+    )
     with pytest.raises(ValueError, match="counter"):
         storage.update_passkey_after_authentication(b"id", 4, 4, False)
 
@@ -215,17 +282,27 @@ def test_passkey_metadata_and_counter_updates(storage: SqliteStorage) -> None:
 def test_passkey_upgrade_preserves_existing_credential(tmp_path: Path) -> None:
     path = tmp_path / "old.db"
     with sqlite3.connect(path) as conn:
-        conn.execute("CREATE TABLE passkey_credentials (credential_id BLOB PRIMARY KEY, code TEXT NOT NULL, public_key BLOB NOT NULL, sign_count INTEGER NOT NULL, created_at TEXT NOT NULL)")
-        conn.execute("INSERT INTO passkey_credentials VALUES (?, ?, ?, ?, ?)", (b"id", "ABC123", b"key", 0, "2026-01-01"))
+        conn.execute(
+            "CREATE TABLE passkey_credentials (credential_id BLOB PRIMARY KEY, code TEXT NOT NULL, public_key BLOB NOT NULL, sign_count INTEGER NOT NULL, created_at TEXT NOT NULL)"
+        )
+        conn.execute(
+            "INSERT INTO passkey_credentials VALUES (?, ?, ?, ?, ?)",
+            (b"id", "ABC123", b"key", 0, "2026-01-01"),
+        )
     storage = SqliteStorage(path)
     try:
         assert storage.get_passkey_credential(b"id") == {
-            "credential_id": b"id", "code": "ABC123", "public_key": b"key",
-            "sign_count": 0, "created_at": "2026-01-01", "label": "Passkey",
+            "credential_id": b"id",
+            "code": "ABC123",
+            "public_key": b"key",
+            "sign_count": 0,
+            "created_at": "2026-01-01",
+            "label": "Passkey",
         }
         assert storage.update_passkey_after_authentication(b"id", 0, 0, False)
     finally:
         storage.close()
+
 
 def test_hashed_tokens_survive_reopen_and_code_updates(tmp_path: Path) -> None:
     path = tmp_path / "auth.db"
@@ -271,7 +348,9 @@ def test_upsert_code_stores_entry(storage: SqliteStorage) -> None:
 
 def test_upsert_code_updates_existing_row(storage: SqliteStorage) -> None:
     storage.upsert_code(_code_entry())
-    storage.upsert_code(_code_entry(token="tok123", token_generated_at="2026-01-02T00:00:00Z"))
+    storage.upsert_code(
+        _code_entry(token="tok123", token_generated_at="2026-01-02T00:00:00Z")
+    )
     codes = storage.get_codes()
     assert len(codes) == 1
     assert codes[0]["token"] == "tok123"
@@ -279,7 +358,10 @@ def test_upsert_code_updates_existing_row(storage: SqliteStorage) -> None:
 
 # --- asthma events ---
 
-def test_record_login_sets_last_login_for_an_existing_code(storage: SqliteStorage) -> None:
+
+def test_record_login_sets_last_login_for_an_existing_code(
+    storage: SqliteStorage,
+) -> None:
     storage.upsert_code({"code": "ABC123", "created_at": "2026-01-01T00:00:00+00:00"})
 
     assert storage.record_login("ABC123", "2026-02-02T10:00:00+00:00") is True
@@ -295,12 +377,14 @@ def test_record_login_returns_false_for_an_unknown_code(storage: SqliteStorage) 
 
 
 def test_record_login_keeps_legacy_token_fields(storage: SqliteStorage) -> None:
-    storage.upsert_code({
-        "code": "ABC123",
-        "created_at": "2026-01-01T00:00:00+00:00",
-        "token": "legacy",
-        "token_generated_at": "2026-01-02T00:00:00+00:00",
-    })
+    storage.upsert_code(
+        {
+            "code": "ABC123",
+            "created_at": "2026-01-01T00:00:00+00:00",
+            "token": "legacy",
+            "token_generated_at": "2026-01-02T00:00:00+00:00",
+        }
+    )
 
     storage.record_login("ABC123", "2026-02-02T10:00:00+00:00")
 
@@ -340,18 +424,25 @@ def test_get_events_filters_by_code(storage: SqliteStorage) -> None:
 
 
 def test_preventive_true_is_returned_as_bool(storage: SqliteStorage) -> None:
-    storage.insert_event("ABC123", _asthma_event(preventive=True), "2026-03-01T10:01:00Z")
+    storage.insert_event(
+        "ABC123", _asthma_event(preventive=True), "2026-03-01T10:01:00Z"
+    )
     assert storage.get_events("ABC123")[0]["preventive"] is True
 
 
 def test_preventive_false_is_returned_as_bool(storage: SqliteStorage) -> None:
-    storage.insert_event("ABC123", _asthma_event(preventive=False), "2026-03-01T10:01:00Z")
+    storage.insert_event(
+        "ABC123", _asthma_event(preventive=False), "2026-03-01T10:01:00Z"
+    )
     assert storage.get_events("ABC123")[0]["preventive"] is False
 
 
 # --- ritalin events ---
 
-def test_get_ritalin_events_returns_empty_for_unknown_code(storage: SqliteStorage) -> None:
+
+def test_get_ritalin_events_returns_empty_for_unknown_code(
+    storage: SqliteStorage,
+) -> None:
     assert storage.get_ritalin_events("NOBODY") == []
 
 
@@ -373,15 +464,22 @@ def test_insert_ritalin_event_is_idempotent(storage: SqliteStorage) -> None:
 
 
 def test_get_ritalin_events_filters_by_code(storage: SqliteStorage) -> None:
-    storage.insert_ritalin_event("USER1", _ritalin_event(id="r1"), "2026-03-01T08:01:00Z")
-    storage.insert_ritalin_event("USER2", _ritalin_event(id="r2"), "2026-03-01T08:01:00Z")
+    storage.insert_ritalin_event(
+        "USER1", _ritalin_event(id="r1"), "2026-03-01T08:01:00Z"
+    )
+    storage.insert_ritalin_event(
+        "USER2", _ritalin_event(id="r2"), "2026-03-01T08:01:00Z"
+    )
     assert len(storage.get_ritalin_events("USER1")) == 1
     assert storage.get_ritalin_events("USER1")[0]["id"] == "r1"
 
 
 # --- work events ---
 
-def test_insert_and_get_work_event_round_trips_all_fields(storage: SqliteStorage) -> None:
+
+def test_insert_and_get_work_event_round_trips_all_fields(
+    storage: SqliteStorage,
+) -> None:
     storage.insert_work_event("ABC123", _work_event(), "2026-12-01T17:01:00Z")
     assert storage.get_work_events("ABC123") == [
         {
@@ -403,7 +501,9 @@ def test_insert_work_event_ignores_duplicate_id(storage: SqliteStorage) -> None:
     assert events[0]["hours"] == 7.5
 
 
-def test_delete_work_event_removes_only_that_users_event(storage: SqliteStorage) -> None:
+def test_delete_work_event_removes_only_that_users_event(
+    storage: SqliteStorage,
+) -> None:
     storage.insert_work_event("USER1", _work_event(id="w1"), "2026-12-01T17:01:00Z")
     storage.insert_work_event("USER2", _work_event(id="w2"), "2026-12-01T17:01:00Z")
     storage.delete_work_event("USER2", "w1")
@@ -422,11 +522,14 @@ def test_work_events_are_scoped_per_code(storage: SqliteStorage) -> None:
 
 # --- token queries ---
 
+
 def test_validate_token_returns_false_when_no_codes(storage: SqliteStorage) -> None:
     assert storage.validate_token("tok") is False
 
 
-def test_validate_token_returns_false_for_code_without_token(storage: SqliteStorage) -> None:
+def test_validate_token_returns_false_for_code_without_token(
+    storage: SqliteStorage,
+) -> None:
     storage.upsert_code(_code_entry())
     assert storage.validate_token("tok") is False
 

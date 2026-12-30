@@ -31,7 +31,9 @@ def backup_dir(tmp_path: Path) -> Path:
     return tmp_path / "backups"
 
 
-def test_status_requires_a_token(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_status_requires_a_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     client = _client(tmp_path, monkeypatch)
 
     assert client.get("/status").status_code == 401
@@ -57,7 +59,10 @@ def test_status_flags_missing_backup_dir_in_production(
     assert response.get_json() == {
         "ok": False,
         "problems": [
-            {"code": "backup_not_configured", "message": "Database backups are not configured"}
+            {
+                "code": "backup_not_configured",
+                "message": "Database backups are not configured",
+            }
         ],
     }
 

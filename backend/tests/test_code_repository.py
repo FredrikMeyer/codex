@@ -17,6 +17,7 @@ def repo() -> CodeRepository:
 
 # --- create_code ---
 
+
 def test_create_code_stores_code(repo: CodeRepository) -> None:
     repo.create_code("ABC123")
     assert repo.validate_token("any") is False  # code exists but has no token yet
@@ -30,6 +31,7 @@ def test_create_code_allows_token_generation_afterwards(repo: CodeRepository) ->
 
 # --- record_login ---
 
+
 def test_record_login_returns_true_for_existing_code(repo: CodeRepository) -> None:
     repo.create_code("ABC123")
     assert repo.record_login("ABC123") is True
@@ -40,6 +42,7 @@ def test_record_login_returns_false_for_unknown_code(repo: CodeRepository) -> No
 
 
 # --- generate_token ---
+
 
 def test_generate_token_returns_none_for_unknown_code(repo: CodeRepository) -> None:
     assert repo.generate_token("NOPE99") is None
@@ -71,6 +74,7 @@ def test_two_codes_get_different_tokens(repo: CodeRepository) -> None:
 
 # --- validate_token ---
 
+
 def test_validate_token_returns_false_for_unknown_token(repo: CodeRepository) -> None:
     assert repo.validate_token("not-a-real-token") is False
 
@@ -82,14 +86,19 @@ def test_validate_token_returns_true_for_valid_token(repo: CodeRepository) -> No
     assert repo.validate_token(token) is True
 
 
-def test_validate_token_returns_false_for_code_without_token(repo: CodeRepository) -> None:
+def test_validate_token_returns_false_for_code_without_token(
+    repo: CodeRepository,
+) -> None:
     repo.create_code("ABC123")
     assert repo.validate_token("ABC123") is False
 
 
 # --- get_code_for_token ---
 
-def test_get_code_for_token_returns_none_for_unknown_token(repo: CodeRepository) -> None:
+
+def test_get_code_for_token_returns_none_for_unknown_token(
+    repo: CodeRepository,
+) -> None:
     assert repo.get_code_for_token("unknown") is None
 
 

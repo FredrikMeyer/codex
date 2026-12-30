@@ -41,16 +41,14 @@ def test_production_app_trusts_x_forwarded_for(production_app):
     with production_app.test_client() as client:
         # Simulate nginx setting X-Forwarded-For header
         response = client.post(
-            "/generate-code",
-            headers={"X-Forwarded-For": "203.0.113.1"}
+            "/generate-code", headers={"X-Forwarded-For": "203.0.113.1"}
         )
         assert response.status_code == 200
 
         # Make 5 more requests from same forwarded IP (total 6)
         for _ in range(5):
             response = client.post(
-                "/generate-code",
-                headers={"X-Forwarded-For": "203.0.113.1"}
+                "/generate-code", headers={"X-Forwarded-For": "203.0.113.1"}
             )
 
         # 6th request from same IP should be rate limited
@@ -62,22 +60,17 @@ def test_production_app_different_forwarded_ips_have_separate_limits(production_
     with production_app.test_client() as client:
         # Use up limit for first IP
         for _ in range(5):
-            client.post(
-                "/generate-code",
-                headers={"X-Forwarded-For": "203.0.113.1"}
-            )
+            client.post("/generate-code", headers={"X-Forwarded-For": "203.0.113.1"})
 
         # First IP should be rate limited
         response = client.post(
-            "/generate-code",
-            headers={"X-Forwarded-For": "203.0.113.1"}
+            "/generate-code", headers={"X-Forwarded-For": "203.0.113.1"}
         )
         assert response.status_code == 429
 
         # Second IP should still work
         response = client.post(
-            "/generate-code",
-            headers={"X-Forwarded-For": "203.0.113.2"}
+            "/generate-code", headers={"X-Forwarded-For": "203.0.113.2"}
         )
         assert response.status_code == 200
 
@@ -88,10 +81,7 @@ def test_production_app_trusts_x_forwarded_proto(production_app):
         # Simulate nginx setting X-Forwarded-Proto
         response = client.get(
             "/test-protected",
-            headers={
-                "X-Forwarded-Proto": "https",
-                "Authorization": "Bearer invalid"
-            }
+            headers={"X-Forwarded-Proto": "https", "Authorization": "Bearer invalid"},
         )
         # Should process request (even though auth fails)
         # The important thing is it accepts the X-Forwarded-Proto header
